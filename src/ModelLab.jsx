@@ -18,58 +18,51 @@ const short = (model) => model.split("/").pop();
 // Video: each candidate is one finished film. Quality is the judges' score (1–5) where the round has one; the
 // human blind vote decides, so its winners are ringed. No quality floor: one film per candidate is not a sample.
 const minutesOf = (s) => (Number.isFinite(s) && s > 0 ? (s < 60 ? `${Math.round(s)} s` : `${num(s / 60, 1)} min`) : "—");
-const VIDEO_RULES = { essencial: "O vídeo qualificado mais barato", equilibrado: "O mais barato a até 0,25 ponto da melhor nota dos juízes", excelencia: "O escolhido no voto cego mais recente" };
-function VideoLab({ rows, runs, picks }) {
+// Video: each candidate is one finished film with a judge score. Costs per second of film (scenes of 11 s, clips of
+// 15 s and Reels of 30 s compare). Profiles wait for one judging on a common scale (EXP-342).
+function VideoLab({ rows, runs }) {
   const ids = new Set(rows.flatMap((r) => r.runs));
   const spent = (runs || []).filter((r) => ids.has(r.id)).reduce((n, r) => n + (Number(r.spent_usd) || 0), 0);
-  const sorted = [...rows].sort((a, b) => Number(b.voted) - Number(a.voted) || (b.mean ?? -1) - (a.mean ?? -1) || (a.cost ?? 1e9) - (b.cost ?? 1e9));
+  const sorted = [...rows].sort((a, b) => (b.mean ?? -1) - (a.mean ?? -1) || (a.perSecond ?? 1e9) - (b.perSecond ?? 1e9));
   return (
     <>
       <section className="r-panel lab-stats" aria-label="Resumo do benchmark de vídeo">
         <h3>Este benchmark · vídeo</h3>
         <div className="lab-stat-grid">
           <div><small className="label">Gasto</small><b>{usd(spent, 2)}</b><span>{ids.size} rodadas: geração, imagens, escrita e juízes</span></div>
-          <div><small className="label">Candidatos</small><b>{rows.length}</b><span>{rows.filter((r) => Number.isFinite(r.mean)).length} com nota de juiz</span></div>
-          <div><small className="label">Escolhidos no voto cego</small><b>{rows.filter((r) => r.voted).length}</b><span>o voto humano decide; juízes são sinal</span></div>
+          <div><small className="label">Candidatos com nota</small><b>{rows.length}</b><span>filmes avaliados por juízes</span></div>
+          <div><small className="label">Escolhidos no voto cego</small><b>{rows.filter((r) => r.voted).length}</b><span>sinal humano, ao lado das notas</span></div>
         </div>
       </section>
-      <div className="lab-profiles">
-        {PROFILES.map(([id, name]) => {
-          const row = rows.find((r) => r.model === picks?.[id]);
-          return (
-            <section className="r-panel" key={id}>
-              <small className="label">{name}</small>
-              <h3>{row ? row.model : "Nenhum qualificado ainda"}</h3>
-              {row && <p>{Number.isFinite(row.mean) ? `Nota ${num(row.mean)} · ` : ""}{usd(row.cost, 2)} por vídeo{Number.isFinite(row.p50) && row.p50 > 0 ? ` · ${minutesOf(row.p50)}` : ""}</p>}
-              <p className="field-help">{VIDEO_RULES[id]}</p>
-            </section>
-          );
-        })}
-      </div>
-      <p className="field-help">Qualifica para vídeo quem venceu um voto cego ou teve nota dos juízes ≥ 4,0 (cada candidato é um filme só). Os juízes automáticos discordaram do voto humano nas rodadas com vídeo gerado; por isso a Excelência segue o voto. Sinais a considerar: GPT-6.2 Sol ficou em último no juiz Gemini do EXP-332, e Gemini 4 Neon inventou um símbolo para a marca.</p>
+      <section className="r-panel">
+        <small className="label">Perfis de vídeo</small>
+        <h3>Em definição</h3>
+        <p>As notas de vídeo ainda não se comparam entre rodadas: no EXP-332 vieram de juízes que viam folhas de contato (1 a 5) e favoreceram a animação em código; no EXP-337, do juiz Gemini assistindo ao vídeo (0 a 10). Os perfis Essencial, Equilibrado e Excelência saem de um rejulgamento único de todos os filmes finais, com os mesmos juízes e a mesma escala, somado aos votos cegos (EXP-342).</p>
+      </section>
       <section className="r-panel">
         <h3>Nota × custo</h3>
-        <p className="field-help">Nota dos juízes de 1 a 5 (no EXP-337 a nota do juiz Gemini, de 0 a 10, dividida por 2). Candidatos sem custo de geração ou sem nota ficam só na tabela.</p>
-        <QualityCostChart rows={rows} unit="vídeo" pickLegend="Escolhido por um perfil" labelsFor={(r) => [...Object.entries(picks || {}).filter(([, m]) => m === r.model).map(([k]) => PROFILES.find((p) => p[0] === k)[1]), ...(r.voted ? ["voto cego"] : [])]} />
+        <p className="field-help">Nota dos juízes de 1 a 5 (no EXP-337, a nota do juiz Gemini de 0 a 10 dividida por 2). Custo por segundo de vídeo gerado. O anel marca o escolhido num voto cego.</p>
+        <QualityCostChart rows={rows.map((r) => ({ ...r, cost: r.perSecond }))} unit="segundo de vídeo" qualifyLegend={false} pickLegend="Escolhido no voto cego" labelsFor={(r) => (r.voted ? ["voto cego"] : [])} />
         <div className="lab-table-wrap" tabIndex={0} role="region" aria-label="Tabela dos vídeos avaliados">
           <table className="lab-table">
             <caption className="sr-only">Vídeos avaliados</caption>
-            <thead><tr><th scope="col">Modelo</th><th scope="col">Nota</th><th scope="col">Custo por vídeo</th><th scope="col">Tempo</th><th scope="col">Rodada</th><th scope="col">Voto cego</th><th scope="col">Situação</th></tr></thead>
+            <thead><tr><th scope="col">Modelo</th><th scope="col">Nota</th><th scope="col">Custo por segundo</th><th scope="col">Reels de 30 s</th><th scope="col">Tempo de geração</th><th scope="col">Rodada</th><th scope="col">Voto cego</th></tr></thead>
             <tbody>
               {sorted.map((r) => (
                 <tr key={r.model}>
                   <th scope="row">{r.model}</th>
                   <td>{num(r.mean)}</td>
-                  <td>{usd(r.cost, 2)}</td>
+                  <td>{usd(r.perSecond, 3)}</td>
+                  <td>{Number.isFinite(r.perSecond) ? `≈ ${usd(r.perSecond * 30, 2)}` : "—"}</td>
                   <td>{minutesOf(r.p50)}</td>
                   <td>{r.runs.join(", ")}</td>
                   <td>{r.voted ? "✓ Escolhido" : "—"}</td>
-                  <td className="lab-why">{r.qualified ? "✓ Qualificado" : r.why}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <p className="field-help">Animação em código: o custo é o da escrita do filme pelo modelo (o render é local). Vídeo gerado: o custo da geração; as 12 imagens de referência (≈ {usd(0.69, 2)} por roteiro) ficam à parte. Tempo de geração inclui a fila do provedor.</p>
       </section>
     </>
   );
@@ -188,7 +181,7 @@ export function ModelLab() {
         </div>
         <p className="field-help">Valores em {current.currency === "BRL" ? "reais" : "dólares"}; os provedores cobram em dólar. {rateNote(current)}.</p>
       </section>
-      {view !== "Geral" && !rows.length && videoRows.length > 0 ? <VideoLab rows={videoRows} runs={data.runs} picks={scope?.profiles?.video} /> : <>
+      {view !== "Geral" && !rows.length && videoRows.length > 0 ? <VideoLab rows={videoRows} runs={data.runs} /> : <>
       <BenchmarkStats stat={stat} delivered={delivered} view={view} />
       {rows.length ? (
         <>
@@ -205,7 +198,7 @@ export function ModelLab() {
                       return (
                         <tr key={fmt}>
                           <th scope="row"><button type="button" className="text-button" onClick={() => setView(fmt)}>{fmt}</button></th>
-                          {p ? PROFILES.map(([id]) => <td key={id}>{short(p[id])}</td>) : <td colSpan={PROFILES.length}>Nenhum modelo passou no piso ainda</td>}
+                          {p ? PROFILES.map(([id]) => <td key={id}>{short(p[id])}</td>) : <td colSpan={PROFILES.length}>{data.summary.byFormat[fmt]?.models?.some((m) => m.task === "video") ? "Em definição: notas de vídeo ainda não se comparam entre rodadas (EXP-342)" : "Nenhum modelo passou no piso ainda"}</td>}
                         </tr>
                       );
                     })}

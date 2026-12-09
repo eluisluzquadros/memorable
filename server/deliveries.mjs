@@ -79,13 +79,16 @@ export function benchmarkTable(run, items) {
   };
   const winner = (i) => /preferido|1º/.test(i.scores?.usuario?.voto_cego || "");
   // Candidates only: judge calls and plans are costs of the round, not options to compare.
-  const rows = items.filter((i) => i.status === "done" && !["juiz", "plano"].includes(i.role)).map((i) => ({
+  // Video rows need a judge score: a film nobody scored stays in the blind test and the files, not in the ranking.
+  const rows = items.filter((i) => i.status === "done" && !["juiz", "plano"].includes(i.role) && (i.role !== "video" || Number.isFinite(i.mean))).map((i) => ({
     model: i.model,
     provider: i.provider,
     quality: quality(i),
     winner: winner(i),
     seconds: Number.isFinite(i.seconds) ? i.seconds : null,
     costUsd: Number.isFinite(i.cost_usd) ? i.cost_usd : null,
+    videoSeconds: (i.output?.videoSeconds ?? i.output?.seconds) || null,
+    perSecond: Number.isFinite(i.cost_usd) && (i.output?.videoSeconds ?? i.output?.seconds) > 0 ? i.cost_usd / (i.output?.videoSeconds ?? i.output?.seconds) : null,
     credits: Number.isFinite(i.credits) ? i.credits : null,
     note: [i.checks?.defeitos, i.checks?.notes, i.output?.notes].filter(Boolean).join(" · ") || null,
   }));
@@ -110,7 +113,7 @@ export async function deliveriesView({ store, lab, storage }, userId, workspace)
     }
     // Quality × cost points of the video candidates in these rounds (same aggregation as the lab panel).
     const chart = runs.length ? labSummary(items, runs.map((r) => ({ ...r, config: { ...r.config, summary: true } }))).models
-      .filter((m) => m.task === "video").map(({ model, mean, cost, p50, voted, runs: rs }) => ({ model, mean, cost, p50, voted, note: rs.join(", ") })) : [];
+      .filter((m) => m.task === "video").map(({ model, mean, perSecond, p50, voted, runs: rs }) => ({ model, mean, cost: perSecond, p50, voted, note: rs.join(", ") })) : [];
     out.push({ chart, id: d.id, kind: d.kind, title: d.title, summary: d.summary, experiment: d.experiment, facts: d.facts, steps: d.steps, blind: d.blind, files, tables, created_at: d.created_at });
   }
   return { deliveries: out, storage: storage.ready };

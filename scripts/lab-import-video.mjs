@@ -20,7 +20,9 @@ let total = 0;
 async function put(run, items) {
   await store.saveRun({ task: "video", status: "done", ...run, config: { briefs: [BRIEF], ...(run.config || {}) } });
   for (const i of items) {
-    await store.saveItem({ run_id: run.id, brief_id: run.brief_id || BRIEF.id, role: "video", status: "done", created_at: run.created_at, ...i, key: `${run.id}|${run.brief_id || BRIEF.id}|video|${i.model}` });
+    // output.videoSeconds: length of the film this cost bought, so costs compare per second of video.
+    const { videoSeconds, ...item } = i;
+    await store.saveItem({ run_id: run.id, brief_id: run.brief_id || BRIEF.id, role: "video", status: "done", created_at: run.created_at, ...item, output: { ...(item.output || {}), videoSeconds: videoSeconds ?? run.videoSeconds }, key: `${run.id}|${run.brief_id || BRIEF.id}|video|${i.model}` });
     total++;
   }
   console.log(`${run.id}: ${items.length} candidatos`);
@@ -47,7 +49,7 @@ async function put(run, items) {
     seconds: special[x.model]?.seconds ?? x.writeSeconds ?? null,
   }));
   await put({
-    id: "EXP-332", experiment: "EXP-332", title: "Vídeo · Reels 30 s: filme em código (7 LLMs) × Higgsfield Seedance 2.5 × híbrido", created_at: "2026-11-24T23:00:00.000Z",
+    id: "EXP-332", experiment: "EXP-332", videoSeconds: 30, title: "Vídeo · Reels 30 s: filme em código (7 LLMs) × Higgsfield Seedance 2.5 × híbrido", created_at: "2026-11-24T23:00:00.000Z",
     budget_usd: 30, spent_usd: 26.05,
     config: { openrouter_usd: 11.05, method: "mesmo cenário, narração e trilha; juízes de folha de contato (1–5), juiz Gemini que assiste ao MP4 (2 ordens), voto cego do usuário no celular (decisivo)", decision: "preferido do usuário: Higgsfield Seedance 2.5 (I)" },
     notes: "Gasto: US$ 4,33 de escrita dos 7 LLMs + US$ 6,72 de tentativas perdidas (Fable 5.2 e Neon esgotaram tokens) + US$ 15 do Seedance. Fable 5.2 entregou só com raciocínio baixo. 5 dos 7 LLMs inventaram um símbolo para a marca.",
@@ -56,14 +58,14 @@ async function put(run, items) {
 
 // ---------- EXP-333 ----------
 await put({
-  id: "EXP-333", experiment: "EXP-333", title: "Vídeo · redução de custo do Seedance 2.5 (sem rascunho, 15 s × 30 s, 480p × 720p)", created_at: "2026-11-24T23:30:00.000Z",
+  id: "EXP-333", experiment: "EXP-333", videoSeconds: 30, title: "Vídeo · redução de custo do Seedance 2.5 (sem rascunho, 15 s × 30 s, 480p × 720p)", created_at: "2026-11-24T23:30:00.000Z",
   budget_usd: 6, spent_usd: 9.96,
   config: { openrouter_usd: 0.69, method: "imagens por plano aprovadas pelo agente + uma geração Seedance; mesma camada de texto e áudio do I; juiz Gemini (4 rodadas) e voto cego do usuário", decision: "Seedance 30 s 480p sem rascunho empata com o I a ~28 % do custo (regra no VIDEO_PLAYBOOK §2)" },
   notes: "Inclui US$ 0,69 de 12 imagens de referência (Nano Banana via OpenRouter), compartilhadas por todos os candidatos.",
 }, [
   { model: "higgsfield/seedance-2.5 · 30s · rascunhos+720p (I)", provider: "higgsfield", cost_usd: 15.0, seconds: (7.5 + 4.5 + 10.7) * 60, scores: { gemini_comparativo: { posicao_media: 1.75, rodadas: 4 }, usuario: { voto_cego: "preferido contra W/X/Y; empate com Q" } } },
-  { model: "higgsfield/seedance-2.5 · 15s · 480p (X)", provider: "higgsfield", cost_usd: 1.76 + 0.69, seconds: 236, scores: { gemini_comparativo: { posicao_media: 1.75, rodadas: 4 }, usuario: { voto_cego: "abaixo do I" } } },
-  { model: "higgsfield/seedance-2.5 · 15s · 720p (Y)", provider: "higgsfield", cost_usd: 3.98 + 0.69, seconds: 445, scores: { gemini_comparativo: { posicao_media: 3.5, rodadas: 4 }, usuario: { voto_cego: "abaixo do I" } } },
+  { model: "higgsfield/seedance-2.5 · 15s · 480p (X)", videoSeconds: 15, provider: "higgsfield", cost_usd: 1.76 + 0.69, seconds: 236, scores: { gemini_comparativo: { posicao_media: 1.75, rodadas: 4 }, usuario: { voto_cego: "abaixo do I" } } },
+  { model: "higgsfield/seedance-2.5 · 15s · 720p (Y)", videoSeconds: 15, provider: "higgsfield", cost_usd: 3.98 + 0.69, seconds: 445, scores: { gemini_comparativo: { posicao_media: 3.5, rodadas: 4 }, usuario: { voto_cego: "abaixo do I" } } },
   { model: "codigo/previa-imagens-animadas (W)", provider: "openrouter", cost_usd: 0.69, seconds: null, scores: { gemini_comparativo: { posicao_media: 3.0, rodadas: 4 }, usuario: { voto_cego: "abaixo do I" } } },
   { model: "higgsfield/seedance-2.5 · 30s · 480p sem rascunho (Q)", provider: "higgsfield", cost_usd: 3.53 + 0.69, seconds: null, checks: { notes: "caneta não traçou (linha pronta desde o 1º quadro)" }, scores: { gemini_comparativo: { resultado: "1 a 1 contra o I, decidido pela ordem" }, usuario: { voto_cego: "empate com o I" } } },
 ]);
@@ -71,7 +73,7 @@ await put({
 // ---------- EXP-337 ----------
 const pen = "plano 2 (caneta) refeito com a referência de círculo fino";
 await put({
-  id: "EXP-337", experiment: "EXP-337", title: "Vídeo · HappyWan × MAGI-2 × Seedance 2.5 (mesmo roteiro, mesma camada de texto)", created_at: "2026-12-08T23:30:00.000Z",
+  id: "EXP-337", experiment: "EXP-337", videoSeconds: 30, title: "Vídeo · HappyWan × MAGI-2 × Seedance 2.5 (mesmo roteiro, mesma camada de texto)", created_at: "2026-12-08T23:30:00.000Z",
   budget_usd: 10, spent_usd: 9.34,
   config: { openrouter_usd: 0.0537, method: "mesmas 12 imagens e prompt, 30 s 9:16 sem áudio, uma geração cada; re-edição pelos cortes; juiz Gemini às cegas; voto cego do usuário (decisivo)", decision: "padrão de vídeo filmado: HappyWan 720p (US$ 3,00/30 s); 480p para rascunho", usdPerCredit: CREDIT_USD },
   notes: "Juiz Gemini não discrimina (posição média 3,0 para todos). Custo do plano 2 refeito: HappyWan 6/11 créditos, MAGI-2 10 créditos, Seedance ~US$ 1,53 pela API. Velocidade: tempo da fila até o vídeo pronto, no dia de lançamento do HappyWan (fila longa).",
@@ -85,7 +87,7 @@ await put({
 
 // ---------- EXP-339 ----------
 await put({
-  id: "EXP-339", experiment: "EXP-339", title: "Teste cego × time humano da Esfera.Legal: carrossel + Reels feitos só em código", created_at: "2026-12-09T12:00:00.000Z",
+  id: "EXP-339", experiment: "EXP-339", videoSeconds: 21.5, title: "Teste cego × time humano da Esfera.Legal: carrossel + Reels feitos só em código", created_at: "2026-12-09T12:00:00.000Z",
   task: "video", status: "running", budget_usd: 5, spent_usd: 0, brief_id: "esfera-lancamento",
   config: { summary: false, openrouter_usd: 0, briefs: [{ id: "esfera-lancamento", title: "Mesmo briefing do carrossel de lançamento @aesferalegal (200 mil ações/mês; Capital, Geração de oportunidade, CRM e gestão)", format: "Carrossel 4:5 + Reels 21,5 s" }], method: "diretor de marketing mostra aos CEOs, sem rótulo, junto com peças do time humano", criterio: "acerto 'qual é IA' ≤ 60 % e preferência pela nossa ≥ 40 %" },
   notes: "Aguardando a apresentação aos CEOs. Nenhum modelo de imagem ou vídeo pago: texto, layout, esfera, animação e trilha em código.",

@@ -127,27 +127,32 @@ function summarize(items, runs, floor = FLOOR) {
       // Chosen in a human blind vote (video rounds): the decisive quality signal where it exists.
       voted: list.some((i) => /preferido|1º/.test(i.scores?.usuario?.voto_cego || "")),
       last: list.reduce((d, i) => (i.created_at > d ? i.created_at : d), ""),
+      // Video: cost per second of film, so an 11 s scene, a 15 s clip and a 30 s Reels compare.
+      perSecond: avg(done.map((i) => { const s = i.output?.videoSeconds ?? i.output?.seconds; return Number.isFinite(i.cost_usd) && s > 0 ? i.cost_usd / s : NaN; }).filter(Number.isFinite)),
     };
     row.failureRate = list.length ? (list.length - done.length) / list.length : 0;
     row.qualified = row.failureRate <= floor.failures && row.judged >= floor.minItems && row.mean >= floor.mean && (row.minEvidence == null || row.minEvidence >= floor.evidence) && (row.checksPass == null || row.checksPass >= floor.checks);
     // Video (docs/BENCHMARK_STRATEGY.md): each candidate is one finished film, so a single judged film counts, and the
     // human blind vote outranks the judges: a film chosen in a blind vote qualifies whatever its judge score.
-    if (task === "video") row.qualified = row.failureRate <= floor.failures && (row.voted || (row.judged >= 1 && row.mean >= floor.mean));
+    if (task === "video") row.qualified = row.failureRate <= floor.failures && row.judged >= 1 && row.mean >= floor.mean;
     // The reason is written for the person deciding, not for the engineer: what failed, how often, what it means.
     const n = (v, d = 2) => v.toFixed(d).replace(".", ",");
     const weakEvidence = scored.filter((i) => Object.values(i.scores || {}).some((s) => (s?.scores?.evidencia ?? s?.evidencia) < floor.evidence)).length;
     const failedChecks = done.filter((i) => i.checks && !i.checks.ok).length;
     row.why = row.qualified ? ""
-      : task === "video" ? (row.judged ? `Nota dos juízes ${n(row.mean)}, abaixo do piso de ${n(floor.mean, 1)}, e não venceu um voto cego.` : "Sem nota de juiz e sem vitória em voto cego.")
+      : task === "video" ? (row.judged ? `Nota dos juízes ${n(row.mean)}, abaixo do piso de ${n(floor.mean, 1)}.` : "")
       : row.failureRate > floor.failures ? `Quebrou o formato em ${list.length - done.length} de ${list.length} tentativas (roteiro incompleto ou fonte inexistente). O piso aceita no máximo ${Math.round(floor.failures * 100)}%.`
       : row.judged < floor.minItems ? `Ainda não dá para julgar: só ${row.judged} de ${floor.minItems} textos avaliados.`
       : row.mean < floor.mean ? `Nota média ${n(row.mean)}, abaixo do piso de ${n(floor.mean, 1)}.`
       : row.minEvidence < floor.evidence ? `Em ${weakEvidence} de ${row.judged} textos, um juiz deu ${row.minEvidence} de 5 em evidência: o texto afirma algo que a fonte não sustenta. O piso exige pelo menos ${floor.evidence} em todos.`
       : `A checagem automática reprovou ${failedChecks} de ${done.length} textos (fonte, citação literal ou ligação com a marca). O piso exige ${Math.round(floor.checks * 100)}% aprovados.`;
     return row;
-  });
+  }).filter((m) => m.task !== "video" || m.judged > 0); // a film nobody scored is not in the ranking
   const tasks = [...new Set(models.map((m) => m.task))];
   const profiles = Object.fromEntries(tasks.map((task) => {
+    // Video profiles wait for one judging on a common scale (EXP-342): the scores today come from different judges
+    // per round (contact sheets 1–5 in EXP-332, Gemini 0–10 in EXP-337) and do not compare.
+    if (task === "video") return [task, null];
     // Video: a film with no generation cost (reused take, written in the session) is not an option to buy.
     const ok = models.filter((m) => m.task === task && m.qualified && Number.isFinite(m.cost) && (task !== "video" || m.cost > 0));
     if (!ok.length) return [task, null];

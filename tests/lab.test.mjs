@@ -192,3 +192,18 @@ test("whole generations are read from the call sequence and checked against the 
   assert.equal(billCheck(null, [], {}), null);
   obs.close();
 });
+
+test("vídeo: só filmes com nota entram no ranking, custo por segundo e perfis em definição", () => {
+  const runs = [{ id: "V", task: "video", config: { briefs: [{ id: "b", format: "Vídeo curto (Reels)" }] } }];
+  const items = [
+    { run_id: "V", brief_id: "b", role: "video", model: "codigo/x", status: "done", mean: 4.6, cost_usd: 0.9, output: { videoSeconds: 30 }, created_at: "2026-12-01" },
+    { run_id: "V", brief_id: "b", role: "video", model: "gerado/y", status: "done", mean: 3.9, cost_usd: 3, output: { videoSeconds: 30 }, scores: { usuario: { voto_cego: "preferido (1º)" } }, created_at: "2026-12-02" },
+    { run_id: "V", brief_id: "b", role: "video", model: "sem-nota/z", status: "done", mean: null, cost_usd: 2, output: { videoSeconds: 15 }, created_at: "2026-12-02" },
+  ];
+  const s = labSummary(items, runs).byFormat["Vídeo curto (Reels)"];
+  const models = s.models.filter((m) => m.task === "video");
+  assert.deepEqual(models.map((m) => m.model).sort(), ["codigo/x", "gerado/y"]);
+  assert.equal(models.find((m) => m.model === "gerado/y").perSecond, 0.1);
+  assert.equal(models.find((m) => m.model === "gerado/y").voted, true);
+  assert.equal(s.profiles.video, null);
+});

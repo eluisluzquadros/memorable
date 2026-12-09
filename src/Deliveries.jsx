@@ -90,6 +90,7 @@ function BlindTest({ test, files, money }) {
 }
 
 function BenchmarkTable({ table, money }) {
+  if (!table.rows.length) return null; // a round with no judge scores shows its blind tests and files only
   return (
     <section className="dl-bench" aria-label={table.title}>
       <h3>{table.experiment} · {table.title}</h3>
@@ -97,7 +98,7 @@ function BenchmarkTable({ table, money }) {
       <div className="dl-table-wrap">
         <table>
           <thead>
-            <tr><th scope="col">Modelo</th><th scope="col">Qualidade</th><th scope="col">Velocidade</th><th scope="col">Custo</th></tr>
+            <tr><th scope="col">Modelo</th><th scope="col">Qualidade</th><th scope="col">Tempo de geração</th><th scope="col">Custo por segundo</th></tr>
           </thead>
           <tbody>
             {table.rows.map((r) => (
@@ -105,7 +106,7 @@ function BenchmarkTable({ table, money }) {
                 <th scope="row">{r.model}{r.note && <small>{r.note}</small>}</th>
                 <td>{r.quality}</td>
                 <td>{minutes(r.seconds)}</td>
-                <td>{r.costUsd != null ? money(r.costUsd) : "—"}{r.credits != null && <small>{r.credits} créditos</small>}</td>
+                <td>{r.perSecond != null ? <>{money(r.perSecond)}/s<small>{money(r.costUsd)} por {r.videoSeconds} s{r.videoSeconds !== 30 ? ` · ≈ ${money(r.perSecond * 30)} por 30 s` : ""}</small></> : r.costUsd != null ? money(r.costUsd) : "—"}{r.credits != null && <small>{r.credits} créditos</small>}</td>
               </tr>
             ))}
           </tbody>
@@ -173,8 +174,8 @@ export function Deliveries() {
             {d.chart?.filter((r) => r.cost > 0 && Number.isFinite(r.mean)).length > 1 && (
               <section className="dl-bench" aria-label="Nota × custo">
                 <h3>Nota × custo{d.kind === "overview" ? " · todas as rodadas" : ""}</h3>
-                <p className="dl-method">Nota dos juízes de 1 a 5 (no EXP-337, a nota do juiz Gemini de 0 a 10 dividida por 2). O anel marca o escolhido no voto cego, que é quem decide. Candidatos sem custo de geração ou sem nota numérica ficam só nas tabelas.</p>
-                <QualityCostChart rows={d.chart} unit="vídeo" qualifyLegend={false} pickLegend="Escolhido no voto cego" labelsFor={(r) => (r.voted ? ["voto cego"] : [])} />
+                <p className="dl-method">Nota dos juízes de 1 a 5 (no EXP-337, a nota do juiz Gemini de 0 a 10 dividida por 2) por custo de cada segundo de vídeo gerado. O anel marca o escolhido no voto cego. Só entram filmes com nota de juiz.</p>
+                <QualityCostChart rows={d.chart} unit="segundo de vídeo" qualifyLegend={false} pickLegend="Escolhido no voto cego" labelsFor={(r) => (r.voted ? ["voto cego"] : [])} />
               </section>
             )}
             {d.kind !== "overview" && d.tables.map((t) => <BenchmarkTable key={t.id} table={t} money={money} />)}
