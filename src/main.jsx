@@ -985,6 +985,7 @@ function App({ account, initialData, persist, syncStatus, onLogout }) {
                 <span><b>Conteúdo não aproveitável.</b> {sourceCaptureProblem(activeSource)} Edite e substitua pelo texto autorizado, ou exclua esta referência.</span>
               </div>
             )}
+            {activeSource.image && <figure className="source-image"><img src={`/api/sources/image?path=${encodeURIComponent(activeSource.image.path)}`} alt={activeSource.title} loading="lazy" /></figure>}
             {(activeSource.summary || activeSource.keywords?.length) && <section className="source-insights" aria-label="Resumo">
               <small className="label">Resumo</small>
               {activeSource.summary && <p>{activeSource.summary}</p>}
@@ -992,7 +993,7 @@ function App({ account, initialData, persist, syncStatus, onLogout }) {
               {activeSource.extraction?.method && <small>{activeSource.extraction.method} · {new Date(activeSource.extraction.extractedAt).toLocaleString('pt-BR')}</small>}
             </section>}
             <details className="source-transcript" open>
-              <summary>{activeSource.type === 'Vídeo' ? 'Transcrição completa' : 'Conteúdo completo'}</summary>
+              <summary>{activeSource.type === 'Vídeo' ? 'Transcrição completa' : activeSource.type === 'Imagem' ? 'Texto e descrição da imagem' : 'Conteúdo completo'}</summary>
               <div className="source-fulltext" role="region" tabIndex={0} aria-label="Texto completo da referência"><blockquote>{activeSource.transcript || activeSource.text}</blockquote></div>
             </details>
             {activeSource.url && (
@@ -2190,7 +2191,7 @@ function SourceForm({ state, setState, notify, onClose }) {
           type="file"
           ref={fileRef}
           hidden
-          accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.htm,.mp3,.mp4,.m4a,.wav,.ogg,.webm,.flac,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/*,audio/*,video/*"
+          accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.htm,.png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif,.mp3,.mp4,.m4a,.wav,.ogg,.webm,.flac,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/*,audio/*,video/*"
           onChange={async (e) => {
             const f = e.target.files[0];
             if (!f) return;

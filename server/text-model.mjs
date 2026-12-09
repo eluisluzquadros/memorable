@@ -11,6 +11,12 @@ export function parseJsonObject(text) {
   return result;
 }
 
+// Images travel next to the JSON (data.__images: [{ mimeType, data: base64 }]) as image blocks.
+const claudeContent = (data) => {
+  const { __images: images, ...rest } = data || {};
+  if (!images?.length) return JSON.stringify(data);
+  return [{ type:'text', text:JSON.stringify(rest) }, ...images.map((i) => ({ type:'image', source:{ type:'base64', media_type:i.mimeType, data:i.data } }))];
+};
 export function claudeModel(key, modelName = DEFAULT_TEXT_MODELS.anthropic, client = new Anthropic({ apiKey:key, timeout:600000, maxRetries:2 })) {
   const generate = async (system, data, observe) => {
     let message;
@@ -23,7 +29,7 @@ export function claudeModel(key, modelName = DEFAULT_TEXT_MODELS.anthropic, clie
         fallbacks:'default',
         output_config:{ effort:'medium' },
         system:`${system} ${CONTRACT}`,
-        messages:[{ role:'user', content:JSON.stringify(data) }],
+        messages:[{ role:'user', content:claudeContent(data) }],
       }).finalMessage();
     } catch (error) {
       if (error instanceof Anthropic.AuthenticationError) throw new Error('Claude: chave recusada. Confira a credencial em Configurações.');

@@ -31,7 +31,7 @@ export function createDeliveryStore(filename) {
 }
 
 // Signed, time-limited link to a private object. Without Storage configured (laptop, tests) files have no link.
-export function createStorage({ url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY, fetcher = fetch } = {}) {
+export function createStorage({ url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY, fetcher = fetch, bucket = BUCKET } = {}) {
   const base = url?.trim().replace(/\/$/, "");
   const ready = Boolean(base && key?.trim());
   const headers = () => ({ Authorization: `Bearer ${key.trim()}`, apikey: key.trim() });
@@ -40,7 +40,7 @@ export function createStorage({ url = process.env.SUPABASE_URL, key = process.en
     ready,
     async sign(path, expiresIn = 3600) {
       if (!ready) return null;
-      const r = await fetcher(`${base}/storage/v1/object/sign/${BUCKET}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn }), signal: AbortSignal.timeout(10000) });
+      const r = await fetcher(`${base}/storage/v1/object/sign/${bucket}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn }), signal: AbortSignal.timeout(10000) });
       if (!r.ok) return null;
       const d = await r.json();
       return d?.signedURL ? `${base}/storage/v1${d.signedURL}` : null;
@@ -49,7 +49,7 @@ export function createStorage({ url = process.env.SUPABASE_URL, key = process.en
     async signMany(paths, expiresIn = 3600) {
       if (!ready || !paths.length) return {};
       for (let attempt = 1; attempt <= 2; attempt++) try {
-        const r = await fetcher(`${base}/storage/v1/object/sign/${BUCKET}`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn, paths }), signal: AbortSignal.timeout(20000) });
+        const r = await fetcher(`${base}/storage/v1/object/sign/${bucket}`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn, paths }), signal: AbortSignal.timeout(20000) });
         if (!r.ok) continue;
         const list = await r.json();
         return Object.fromEntries((Array.isArray(list) ? list : []).filter((x) => x?.signedURL && !x.error).map((x) => [x.path, `${base}/storage/v1${x.signedURL}`]));
@@ -58,7 +58,7 @@ export function createStorage({ url = process.env.SUPABASE_URL, key = process.en
     },
     async upload(path, body, contentType) {
       if (!ready) throw new Error("Storage do Supabase não configurado.");
-      const r = await fetcher(`${base}/storage/v1/object/${BUCKET}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": contentType, "x-upsert": "true", "cache-control": "3600" }, body });
+      const r = await fetcher(`${base}/storage/v1/object/${bucket}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": contentType, "x-upsert": "true", "cache-control": "3600" }, body });
       if (!r.ok) throw new Error(`Falha ao enviar ${path}: HTTP ${r.status} ${await r.text()}`);
     },
   };

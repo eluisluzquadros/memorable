@@ -78,19 +78,39 @@ export async function ingestUrl(input, { getPublic = fetchPublic, instagram } = 
   };
 }
 function extension(name) { return String(name || '').split('.').pop().toLowerCase(); }
-export async function ingestFile(input, { transcribe } = {}) {
+export const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+export const isImageFile = (name, mimeType) => Boolean(IMAGE_TYPES[extension(name)]) || /^image\/(png|jpeg|webp|gif)$/i.test(String(mimeType || ''));
+// A brand image (Instagram post, card, photo) is read by a vision model: the text exactly as it appears, in reading
+// order, and what the image shows (composition, colours, type, people, objects). Both go into the source text, so
+// search, the brand DNA and the writers can use them; the image itself is kept next to the source.
+export async function describeImage({ name, mimeType, data }, model) {
+  const result = await model(
+    'Você lê uma peça visual de uma marca (post de Instagram, card de carrossel, anúncio, foto). Transcreva todo o texto visível exatamente como aparece, na ordem de leitura, mantendo quebras de linha e indicando o que está em destaque (cor ou peso diferentes). Depois descreva a peça para um designer: formato, composição, paleta (cores aproximadas em hexadecimal), tipografia, pessoas ou objetos, elementos gráficos e o tom. Não identifique pessoas reais pelo rosto: use só nomes que aparecem escritos na imagem. Responda em JSON: {"titulo": "até 80 caracteres, o assunto da peça", "texto_na_imagem": "...", "descricao_visual": "...", "formato": "ex.: post 4:5, story 9:16, card 1:1"}.',
+    { arquivo: name, __images: [{ mimeType, data: data.toString('base64') }] },
+  );
+  const transcript = String(result?.texto_na_imagem || '').trim(), visual = String(result?.descricao_visual || '').trim();
+  if (!transcript && !visual) throw new Error('O modelo não conseguiu ler esta imagem. Tente outra imagem ou um arquivo de texto.');
+  return {
+    title: String(result?.titulo || '').trim().slice(0, 160),
+    text: [transcript && `Texto na imagem:\n${transcript}`, visual && `Descrição visual${result?.formato ? ` (${result.formato})` : ''}:\n${visual}`].filter(Boolean).join('\n\n'),
+  };
+}
+export async function ingestFile(input, { transcribe, describe } = {}) {
   const name = String(input?.name || '').trim();
   const mimeType = String(input?.mimeType || '').toLowerCase();
   if (!name || name.length > 200 || typeof input?.data !== 'string' || !/^[A-Za-z0-9+/\r\n]*={0,2}$/.test(input.data)) throw new Error('Arquivo inválido.');
   const data = Buffer.from(input.data, 'base64');
   if (!data.length || data.length > 25 * 1024 * 1024) throw new Error('Envie um arquivo de até 25 MB.');
   const ext = extension(name);
-  let text, type, method;
-  if (TEXT_EXTENSIONS.has(ext) || /^text\//.test(mimeType)) { text=data.toString('utf8'); type=ext==='html'||ext==='htm'?'Web':'Documento'; method='texto do arquivo'; }
+  let text, type, method, title;
+  if (isImageFile(name, mimeType)) { if (!describe) throw new Error('Para ler imagens, entre na sua conta.'); const read = await describe({ name, mimeType: IMAGE_TYPES[ext] || mimeType, data }); text = read.text; title = read.title; type = 'Imagem'; method = 'leitura da imagem por IA (texto e descrição visual)'; }
+  else if (TEXT_EXTENSIONS.has(ext) || /^text\//.test(mimeType)) { text=data.toString('utf8'); type=ext==='html'||ext==='htm'?'Web':'Documento'; method='texto do arquivo'; }
   else if (ext === 'pdf' || mimeType === 'application/pdf') { const { PDFParse } = await import('pdf-parse'); const parser = new PDFParse({ data }); try { text=(await parser.getText()).text; } finally { await parser.destroy?.(); } type='Documento'; method='texto extraído do PDF'; }
   else if (ext === 'docx' || mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') { const {default:mammoth} = await import('mammoth'); text=(await mammoth.extractRawText({ buffer:data })).value; type='Documento'; method='texto extraído do DOCX'; }
   else if (AUDIO_VIDEO_EXTENSIONS.has(ext) || /^(audio|video)\//.test(mimeType)) { if (!transcribe) throw new Error('Para transcrever áudio ou vídeo, entre na sua conta e conecte a OpenAI em Configurações.'); text=await transcribe({ name, mimeType, data }); type='Vídeo'; method='transcrição automática'; }
-  else throw new Error('Formato ainda não suportado. Use PDF, DOCX, TXT, Markdown, CSV, JSON, áudio ou vídeo.');
+  else throw new Error('Formato ainda não suportado. Use PDF, DOCX, TXT, Markdown, CSV, JSON, imagem (PNG, JPG, WEBP), áudio ou vídeo.');
   const analysed=analyseText(text);
-  return { ...analysed, title:name.replace(/\.[^.]+$/, '').slice(0,160), type, origin:'Arquivo enviado', sourceKind:'file', extraction:{ status:'ready', method, extractedAt:new Date().toISOString(), fileName:name, mimeType } };
+  // An image transcript keeps its line breaks: in a card, where a line breaks is part of the design.
+  if (type === 'Imagem') { analysed.text = text.trim(); analysed.transcript = text.trim(); }
+  return { ...analysed, title:title || name.replace(/\.[^.]+$/, '').slice(0,160), type, origin:'Arquivo enviado', sourceKind:'file', extraction:{ status:'ready', method, extractedAt:new Date().toISOString(), fileName:name, mimeType } };
 }

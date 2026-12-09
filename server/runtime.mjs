@@ -16,7 +16,7 @@ import { LLM_CATALOG } from '../src/llm-catalog.mjs';
 import { refinePiece } from './refine.mjs';
 import { checkGroupCoherence } from './group.mjs';
 import { enrichReference } from './keywords.mjs';
-import { ingestFile, ingestUrl, sourceKind } from './ingestion.mjs';
+import { ingestFile, ingestUrl, sourceKind, describeImage, isImageFile, IMAGE_TYPES } from './ingestion.mjs';
 import { PORT, HOST, APP_ORIGIN, ALLOWED_ORIGINS, clientAddress, canonicalRedirect } from "./config.mjs";
 import { openDb, usingPostgres } from './sql.mjs';
 import { createTasks, bufferedRequest, capturedResponse } from './tasks.mjs';
@@ -83,6 +83,13 @@ const lab = createLabStore(path.join(dataDir, 'lab.sqlite'));
 const fx = createFx();
 const deliveries = createDeliveryStore(path.join(dataDir, 'deliveries.sqlite'));
 const storage = createStorage();
+const acervo = createStorage({ bucket: 'acervo' });
+// Images sent as brand material are read by a model that sees pictures (MEMORABLE_MODEL_VISION, else the server default).
+function visionModel(owner, route) {
+  let name = serverModelName();
+  if (process.env.MEMORABLE_MODEL_VISION) { try { name = allowedServerModel(process.env.MEMORABLE_MODEL_VISION); } catch { /* outside the catalog: default */ } }
+  return observability.instrument(serverModel(name), { owner, route, provider: 'server', runTag: 'visao' });
+}
 // Each role can run on its own model: the account's choice first, then MEMORABLE_MODEL_<ROLE>, then the default.
 const ROLE_ENV = { writer: 'MEMORABLE_MODEL_WRITER', reviewer: 'MEMORABLE_MODEL_REVIEWER', judge: 'MEMORABLE_MODEL_JUDGE' };
 function roleModelName(role, requested) {
@@ -279,6 +286,19 @@ async function handle(req, res) {
       if (url.pathname === '/api/ingest/channel/import') return send(res,200,await importChannelItems(input));
       if (url.pathname === '/api/ingest/file') {
         const user = await accounts.lookup(req);
+        // Brand images: read by a vision model (text + visual description) and kept in the private "acervo" bucket.
+        if (isImageFile(input.name, input.mimeType)) {
+          if (!user) return send(res, 401, { error: 'Entre na sua conta para enviar imagens ao acervo.' });
+          if (!providerReady()) return send(res, 503, { error: 'A leitura de imagens precisa do provedor de IA configurado no serviço.' });
+          if (!acervo.ready) return send(res, 503, { error: 'O armazenamento de imagens não está configurado neste serviço.' });
+          const read = await ingestFile(input, { describe: (image) => describeImage(image, visionModel(user.id, url.pathname)) });
+          const ext = String(input.name).split('.').pop().toLowerCase();
+          const mimeType = IMAGE_TYPES[ext] || String(input.mimeType).toLowerCase();
+          const imagePath = `${user.id}/${crypto.randomUUID()}.${IMAGE_TYPES[ext] ? ext : mimeType.split('/')[1]}`;
+          const bytes = Buffer.from(input.data, 'base64');
+          await acervo.upload(imagePath, bytes, mimeType);
+          return send(res, 200, await enrich({ ...read, image: { path: imagePath, mimeType, bytes: bytes.length } }, user, url.pathname, input.roles));
+        }
         const isMedia = /^(audio|video)\//i.test(String(input.mimeType || '')) || /\.(mp3|mp4|mpeg|mpga|m4a|ogg|wav|webm|flac)$/i.test(String(input.name || ''));
         return send(res,200,await enrich(await ingestFile(input, isMedia ? { transcribe: user ? media => integrations.transcribe(user.id, media) : undefined } : {}), user, url.pathname, input.roles));
       }
@@ -367,6 +387,17 @@ async function handle(req, res) {
     }
     // Public: the dollar-to-real rate the screens use to show costs in reais.
     if (req.method === 'GET' && url.pathname === '/api/fx') return send(res, 200, await fx());
+    // Imagem de uma fonte do acervo: só a conta dona (o caminho começa pelo id dela), por link assinado de 10 min.
+    if (req.method === 'GET' && url.pathname === '/api/sources/image') {
+      const user = await accounts.lookup(req);
+      if (!user) return send(res, 401, { error: 'Entre na sua conta.' });
+      const imagePath = url.searchParams.get('path') || '';
+      if (!imagePath.startsWith(`${user.id}/`) || !/^[\w-]+\/[\w-]+\.(png|jpe?g|webp|gif)$/.test(imagePath)) return send(res, 404, { error: 'Imagem não encontrada.' });
+      const signed = await acervo.sign(imagePath, 600);
+      if (!signed) return send(res, 404, { error: 'Imagem não encontrada.' });
+      res.writeHead(302, { Location: signed, 'Cache-Control': 'private, max-age=300', 'Referrer-Policy': 'no-referrer' });
+      return res.end();
+    }
     // Entregas da conta: peças finalizadas e resultados de benchmark, com links assinados de curta duração.
     if (req.method === 'GET' && url.pathname === '/api/deliveries') {
       const user = await accounts.lookup(req);

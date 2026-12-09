@@ -131,7 +131,7 @@ export function BrandSources({ selected = [], onToggle = () => {}, onAdded = () 
               {selectable ? (
                 <label className="checkbox-label">
                   <input type="checkbox" checked={selected.includes(s.id)} onChange={() => onToggle(s.id)} />
-                  <FileText size={16} aria-hidden="true" />
+                  {s.image ? <img className="bs-thumb" src={`/api/sources/image?path=${encodeURIComponent(s.image.path)}`} alt="" loading="lazy" /> : <FileText size={16} aria-hidden="true" />}
                   <span>
                     <b>{s.title}</b>
                     <small>{s.origin || s.url}</small>
@@ -139,7 +139,7 @@ export function BrandSources({ selected = [], onToggle = () => {}, onAdded = () 
                 </label>
               ) : (
                 <div className="bs-item">
-                  <FileText size={16} aria-hidden="true" />
+                  {s.image ? <img className="bs-thumb" src={`/api/sources/image?path=${encodeURIComponent(s.image.path)}`} alt="" loading="lazy" /> : <FileText size={16} aria-hidden="true" />}
                   <span>
                     <b>{s.title}</b>
                     <small>{s.origin || s.url}</small>
@@ -159,8 +159,8 @@ export function BrandSources({ selected = [], onToggle = () => {}, onAdded = () 
       )}
       {manage && <div className="bs-actions">
         <label className={`button secondary bs-upload ${busy ? "is-busy" : ""}`}>
-          <Upload size={16} aria-hidden="true" /> {busy ? "Lendo arquivo…" : "Enviar material (PDF, Word, texto, áudio)"}
-          <input type="file" accept=".pdf,.docx,.txt,.md,.csv,.html,.json,.mp3,.m4a,.wav,.mp4,.webm" onChange={upload} disabled={busy} />
+          <Upload size={16} aria-hidden="true" /> {busy ? "Lendo arquivo…" : "Enviar material (PDF, Word, texto, imagem, áudio)"}
+          <input type="file" accept=".pdf,.docx,.txt,.md,.csv,.html,.json,.png,.jpg,.jpeg,.webp,.gif,.mp3,.m4a,.wav,.mp4,.webm" onChange={upload} disabled={busy} />
         </label>
         <button type="button" className="button secondary" aria-expanded={interviewOpen} onClick={() => setInterviewOpen((v) => !v)}>
           <MessageSquareText size={16} aria-hidden="true" /> {state.brandInterview?.[state.workspace] ? "Editar entrevista da marca" : "Responder entrevista da marca"}

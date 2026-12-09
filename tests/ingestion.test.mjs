@@ -64,3 +64,22 @@ test('model themes must share a word with the text, otherwise the heuristic stay
   assert.equal(good.keywordSource, 'model');
   await assert.rejects(enrichReference(reference, async () => ({ resumo: 'Curto.', temas: ['Criptomoedas', 'Metaverso'] })), /sustentados/);
 });
+
+test("imagem do acervo: lida por modelo de visão, com texto e descrição, e recusada sem conta", async () => {
+  const { ingestFile, describeImage, isImageFile } = await import("../server/ingestion.mjs");
+  const png = Buffer.from("89504e470d0a1a0a", "hex").toString("base64");
+  assert.equal(isImageFile("post.PNG", ""), true);
+  assert.equal(isImageFile("foto", "image/jpeg"), true);
+  assert.equal(isImageFile("doc.pdf", "application/pdf"), false);
+  await assert.rejects(() => ingestFile({ name: "post.png", mimeType: "image/png", data: png }), /entre na sua conta/);
+  let seen;
+  const model = async (system, data) => { seen = data; return { titulo: "Talento não falta", texto_na_imagem: "Talento não falta.\nCapital e estrutura, sim.", descricao_visual: "Fundo claro, título preto pesado, palavra em vermelho #b0102f.", formato: "post 4:5" }; };
+  const r = await ingestFile({ name: "post.png", mimeType: "image/png", data: png }, { describe: (img) => describeImage(img, model) });
+  assert.equal(seen.__images[0].mimeType, "image/png");
+  assert.equal(seen.__images[0].data, png);
+  assert.equal(r.type, "Imagem");
+  assert.equal(r.title, "Talento não falta");
+  assert.match(r.text, /Texto na imagem:\nTalento não falta\.\nCapital e estrutura, sim\./);
+  assert.match(r.text, /Descrição visual \(post 4:5\):/);
+  await assert.rejects(() => describeImage({ name: "x.png", mimeType: "image/png", data: Buffer.from("x") }, async () => ({})), /não conseguiu ler/);
+});
