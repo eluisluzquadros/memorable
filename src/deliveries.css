@@ -27,3 +27,25 @@
 .dl-bench tr.is-winner { background: var(--soft, rgba(0,0,0,.04)); }
 .dl-method, .dl-rate, .dl-loading { font-size: 13px; color: var(--muted, #5f5a50); }
 .dl-empty { display: flex; gap: 10px; align-items: center; }
+.dl-index { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.dl-index a { font-size: 13px; padding: 6px 12px; border: 1px solid var(--line, rgba(0,0,0,.12)); border-radius: 999px; text-decoration: none; color: inherit; }
+.dl-index a b { font-weight: 600; margin-right: 4px; }
+.dl-steps { border: 1px solid var(--line, rgba(0,0,0,.1)); border-radius: 12px; padding: 10px 14px; }
+.dl-steps summary { cursor: pointer; font-weight: 600; }
+.dl-steps ol { margin: 10px 0 2px; padding-left: 20px; display: grid; gap: 6px; max-width: 90ch; }
+.dl-steps li span { color: var(--muted, #5f5a50); }
+.dl-group h3, .dl-blind h3 { margin: 4px 0 10px; font-size: 16px; }
+.dl-blind { display: grid; gap: 12px; padding-top: 6px; border-top: 1px solid var(--line, rgba(0,0,0,.1)); }
+.dl-blind header p { margin: 0; color: var(--muted, #5f5a50); }
+.dl-blind > .button { justify-self: start; display: inline-flex; gap: 6px; align-items: center; }
+.dl-verdict p { margin: 0 0 4px; display: flex; gap: 6px; align-items: flex-start; font-weight: 600; }
+.dl-verdict .dl-judge { font-weight: 400; color: var(--muted, #5f5a50); }
+.dl-file.is-audio { background: var(--panel, #fff); }
+.dl-file.is-audio audio { display: block; width: 100%; padding: 10px 8px 0; box-sizing: border-box; }
+.dl-file figcaption small { display: block; font-size: 12px; color: var(--muted, #5f5a50); }
+.dl-file.is-wide video { aspect-ratio: auto; }
+.dl-docs { display: grid; gap: 8px; }
+.dl-doc { border: 1px solid var(--line, rgba(0,0,0,.1)); border-radius: 10px; padding: 8px 12px; }
+.dl-doc summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.dl-doc summary small { display: block; font-weight: 400; font-size: 12px; color: var(--muted, #5f5a50); }
+.dl-doc pre { margin: 10px 0 4px; max-height: 420px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; line-height: 1.5; background: var(--soft, rgba(0,0,0,.04)); padding: 12px; border-radius: 8px; }

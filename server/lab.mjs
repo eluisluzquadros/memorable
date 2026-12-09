@@ -124,14 +124,21 @@ function summarize(items, runs, floor = FLOOR) {
       mean: avg(scored.map((i) => i.mean)), minEvidence: evidence.length ? Math.min(...evidence) : null,
       cost: avg(done.map((i) => i.cost_usd).filter(Number.isFinite)), p50: seconds.length ? seconds[Math.floor(seconds.length / 2)] : null,
       checksPass, runs: [...new Set(list.map((i) => i.run_id))],
+      // Chosen in a human blind vote (video rounds): the decisive quality signal where it exists.
+      voted: list.some((i) => /preferido|1º/.test(i.scores?.usuario?.voto_cego || "")),
+      last: list.reduce((d, i) => (i.created_at > d ? i.created_at : d), ""),
     };
     row.failureRate = list.length ? (list.length - done.length) / list.length : 0;
     row.qualified = row.failureRate <= floor.failures && row.judged >= floor.minItems && row.mean >= floor.mean && (row.minEvidence == null || row.minEvidence >= floor.evidence) && (row.checksPass == null || row.checksPass >= floor.checks);
+    // Video (docs/BENCHMARK_STRATEGY.md): each candidate is one finished film, so a single judged film counts, and the
+    // human blind vote outranks the judges: a film chosen in a blind vote qualifies whatever its judge score.
+    if (task === "video") row.qualified = row.failureRate <= floor.failures && (row.voted || (row.judged >= 1 && row.mean >= floor.mean));
     // The reason is written for the person deciding, not for the engineer: what failed, how often, what it means.
     const n = (v, d = 2) => v.toFixed(d).replace(".", ",");
     const weakEvidence = scored.filter((i) => Object.values(i.scores || {}).some((s) => (s?.scores?.evidencia ?? s?.evidencia) < floor.evidence)).length;
     const failedChecks = done.filter((i) => i.checks && !i.checks.ok).length;
     row.why = row.qualified ? ""
+      : task === "video" ? (row.judged ? `Nota dos juízes ${n(row.mean)}, abaixo do piso de ${n(floor.mean, 1)}, e não venceu um voto cego.` : "Sem nota de juiz e sem vitória em voto cego.")
       : row.failureRate > floor.failures ? `Quebrou o formato em ${list.length - done.length} de ${list.length} tentativas (roteiro incompleto ou fonte inexistente). O piso aceita no máximo ${Math.round(floor.failures * 100)}%.`
       : row.judged < floor.minItems ? `Ainda não dá para julgar: só ${row.judged} de ${floor.minItems} textos avaliados.`
       : row.mean < floor.mean ? `Nota média ${n(row.mean)}, abaixo do piso de ${n(floor.mean, 1)}.`
@@ -141,14 +148,18 @@ function summarize(items, runs, floor = FLOOR) {
   });
   const tasks = [...new Set(models.map((m) => m.task))];
   const profiles = Object.fromEntries(tasks.map((task) => {
-    const ok = models.filter((m) => m.task === task && m.qualified && Number.isFinite(m.cost));
+    // Video: a film with no generation cost (reused take, written in the session) is not an option to buy.
+    const ok = models.filter((m) => m.task === task && m.qualified && Number.isFinite(m.cost) && (task !== "video" || m.cost > 0));
     if (!ok.length) return [task, null];
-    const best = Math.max(...ok.map((m) => m.mean));
+    const scored = ok.filter((m) => Number.isFinite(m.mean));
+    const best = scored.length ? Math.max(...scored.map((m) => m.mean)) : null;
     const cheapest = (list) => [...list].sort((a, b) => a.cost - b.cost)[0];
+    // Video: Excelência is the winner of the most recent blind vote, the decisive quality signal.
+    const voted = task === "video" ? ok.filter((m) => m.voted).sort((a, b) => b.last.localeCompare(a.last))[0] : null;
     return [task, {
       essencial: cheapest(ok).model,
-      equilibrado: cheapest(ok.filter((m) => m.mean >= best - BALANCED_GAP)).model,
-      excelencia: [...ok].sort((a, b) => b.mean - a.mean || a.cost - b.cost)[0].model,
+      equilibrado: (cheapest(scored.filter((m) => m.mean >= best - BALANCED_GAP)) || cheapest(ok)).model,
+      excelencia: voted?.model || [...scored].sort((a, b) => b.mean - a.mean || a.cost - b.cost)[0]?.model || cheapest(ok).model,
     }];
   }));
   return { floor, balancedGap: BALANCED_GAP, models, profiles };
@@ -210,8 +221,9 @@ export function labStats(items, runs) {
 }
 
 export function labSummary(items, runs, floor = FLOOR) {
-  const { excluded, kept, format } = scope(items, runs);
-  const formats = [...new Set(kept.filter((i) => i.role !== "plano" && i.role !== "juiz").map(format))];
+  const { excluded, kept, format, counts } = scope(items, runs);
+  // Content types of rounds that count: a round kept out of the totals (summary: false) gets no tab of its own.
+  const formats = [...new Set(kept.filter((i) => i.role !== "plano" && i.role !== "juiz" && counts(i)).map(format))];
   return {
     ...summarize(kept, runs, floor),
     excluded,

@@ -2,26 +2,28 @@
 // Files live in a private Supabase Storage bucket and are served only through short-lived signed links,
 // to the account that owns the delivery. A benchmark delivery points at lab rounds (bench_runs/bench_items)
 // and its table is built from them on every read, so the lab stays the single source of the numbers.
+// steps: what was done, in order. blind: blind tests; files of the test's group are shown by letter until revealed.
 import { openDb } from "./sql.mjs";
+import { labSummary } from "./lab.mjs";
 
 export const BUCKET = "entregas";
 const SCHEMA = `PRAGMA journal_mode=WAL;
-CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, workspace TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, summary TEXT, experiment TEXT, files TEXT NOT NULL DEFAULT '[]', runs TEXT NOT NULL DEFAULT '[]', facts TEXT NOT NULL DEFAULT '[]', sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);`;
+CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, workspace TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, summary TEXT, experiment TEXT, files TEXT NOT NULL DEFAULT '[]', runs TEXT NOT NULL DEFAULT '[]', facts TEXT NOT NULL DEFAULT '[]', steps TEXT NOT NULL DEFAULT '[]', blind TEXT NOT NULL DEFAULT '[]', sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);`;
 
 const parse = (v, fallback) => (v == null ? fallback : typeof v === "string" ? JSON.parse(v) : v);
 const json = (v) => JSON.stringify(v ?? []);
 
 export function createDeliveryStore(filename) {
   const db = openDb(filename, SCHEMA);
-  const row = (r) => r && { ...r, files: parse(r.files, []), runs: parse(r.runs, []), facts: parse(r.facts, []), sort: Number(r.sort || 0) };
+  const row = (r) => r && { ...r, files: parse(r.files, []), runs: parse(r.runs, []), facts: parse(r.facts, []), steps: parse(r.steps, []), blind: parse(r.blind, []), sort: Number(r.sort || 0) };
   return {
     async list(userId, workspace) {
       return (await db.all("SELECT * FROM deliveries WHERE user_id=? AND workspace=? ORDER BY sort, created_at DESC", userId, workspace)).map(row);
     },
     async save(d) {
       await db.run(
-        "INSERT INTO deliveries (id, user_id, workspace, kind, title, summary, experiment, files, runs, facts, sort, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, workspace=excluded.workspace, kind=excluded.kind, title=excluded.title, summary=excluded.summary, experiment=excluded.experiment, files=excluded.files, runs=excluded.runs, facts=excluded.facts, sort=excluded.sort",
-        d.id, d.user_id, d.workspace, d.kind, d.title, d.summary || null, d.experiment || null, json(d.files), json(d.runs), json(d.facts), d.sort || 0, d.created_at || new Date().toISOString(),
+        "INSERT INTO deliveries (id, user_id, workspace, kind, title, summary, experiment, files, runs, facts, steps, blind, sort, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, workspace=excluded.workspace, kind=excluded.kind, title=excluded.title, summary=excluded.summary, experiment=excluded.experiment, files=excluded.files, runs=excluded.runs, facts=excluded.facts, steps=excluded.steps, blind=excluded.blind, sort=excluded.sort",
+        d.id, d.user_id, d.workspace, d.kind, d.title, d.summary || null, d.experiment || null, json(d.files), json(d.runs), json(d.facts), json(d.steps), json(d.blind), d.sort || 0, d.created_at || new Date().toISOString(),
       );
     },
     close: () => db.close(),
@@ -46,12 +48,13 @@ export function createStorage({ url = process.env.SUPABASE_URL, key = process.en
     // Every link of a page in one request (POST /object/sign/{bucket} with paths): path → url, null when it failed.
     async signMany(paths, expiresIn = 3600) {
       if (!ready || !paths.length) return {};
-      try {
+      for (let attempt = 1; attempt <= 2; attempt++) try {
         const r = await fetcher(`${base}/storage/v1/object/sign/${BUCKET}`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn, paths }), signal: AbortSignal.timeout(20000) });
-        if (!r.ok) return {};
+        if (!r.ok) continue;
         const list = await r.json();
         return Object.fromEntries((Array.isArray(list) ? list : []).filter((x) => x?.signedURL && !x.error).map((x) => [x.path, `${base}/storage/v1${x.signedURL}`]));
-      } catch { return {}; }
+      } catch { /* one more try: a dropped connection should not leave the page without media */ }
+      return {};
     },
     async upload(path, body, contentType) {
       if (!ready) throw new Error("Storage do Supabase não configurado.");
@@ -75,7 +78,8 @@ export function benchmarkTable(run, items) {
     return parts.join(" · ") || "—";
   };
   const winner = (i) => /preferido|1º/.test(i.scores?.usuario?.voto_cego || "");
-  const rows = items.filter((i) => i.status === "done").map((i) => ({
+  // Candidates only: judge calls and plans are costs of the round, not options to compare.
+  const rows = items.filter((i) => i.status === "done" && !["juiz", "plano"].includes(i.role)).map((i) => ({
     model: i.model,
     provider: i.provider,
     quality: quality(i),
@@ -96,12 +100,18 @@ export async function deliveriesView({ store, lab, storage }, userId, workspace)
   const out = [];
   for (const d of list) {
     const files = d.files.map((f) => ({ ...f, url: links[f.path] || null }));
-    const tables = [];
+    const tables = [], runs = [], items = [];
     for (const id of d.runs) {
       const run = await lab.run(id);
-      if (run) tables.push(benchmarkTable(run, await lab.items(id)));
+      if (!run) continue;
+      const list = await lab.items(id);
+      runs.push(run); items.push(...list);
+      tables.push(benchmarkTable(run, list));
     }
-    out.push({ id: d.id, kind: d.kind, title: d.title, summary: d.summary, experiment: d.experiment, facts: d.facts, files, tables, created_at: d.created_at });
+    // Quality × cost points of the video candidates in these rounds (same aggregation as the lab panel).
+    const chart = runs.length ? labSummary(items, runs.map((r) => ({ ...r, config: { ...r.config, summary: true } }))).models
+      .filter((m) => m.task === "video").map(({ model, mean, cost, p50, voted, runs: rs }) => ({ model, mean, cost, p50, voted, note: rs.join(", ") })) : [];
+    out.push({ chart, id: d.id, kind: d.kind, title: d.title, summary: d.summary, experiment: d.experiment, facts: d.facts, steps: d.steps, blind: d.blind, files, tables, created_at: d.created_at });
   }
   return { deliveries: out, storage: storage.ready };
 }

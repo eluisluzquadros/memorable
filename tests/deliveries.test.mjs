@@ -27,6 +27,7 @@ test("tabela do benchmark põe o vencedor do voto cego primeiro e o resto do mai
     { model: "vencedor", status: "done", cost_usd: 3, seconds: 1619, scores: { usuario: { voto_cego: "preferido (1º)" }, gemini_comparativo: { nota_media: 7.75 } } },
     { model: "barato", status: "done", cost_usd: 1.5, credits: null, scores: {} , mean: 4.2 },
     { model: "falhou", status: "error", cost_usd: 1 },
+    { model: "juiz-x", role: "juiz", status: "done", cost_usd: 0.04 },
   ];
   const t = benchmarkTable(run, items);
   assert.deepEqual(t.rows.map((r) => r.model), ["vencedor", "barato", "caro"]);
@@ -70,6 +71,11 @@ test("assinatura em lote: uma chamada para todos os arquivos; falha vira arquivo
   const ok = createStorage({ url: "https://p.supabase.co", key: "k", fetcher: async (url, opts) => { calls++; assert.equal(url, "https://p.supabase.co/storage/v1/object/sign/entregas"); assert.deepEqual(JSON.parse(opts.body).paths, ["a.jpg", "b.mp4"]); return { ok: true, json: async () => [{ path: "a.jpg", signedURL: "/object/sign/entregas/a.jpg?token=1" }, { path: "b.mp4", error: "not found", signedURL: null }] }; } });
   assert.deepEqual(await ok.signMany(["a.jpg", "b.mp4"]), { "a.jpg": "https://p.supabase.co/storage/v1/object/sign/entregas/a.jpg?token=1" });
   assert.equal(calls, 1);
-  const down = createStorage({ url: "https://p.supabase.co", key: "k", fetcher: async () => { throw new Error("The operation was aborted due to timeout"); } });
+  let tries = 0;
+  const down = createStorage({ url: "https://p.supabase.co", key: "k", fetcher: async () => { tries++; throw new Error("The operation was aborted due to timeout"); } });
   assert.deepEqual(await down.signMany(["a.jpg"]), {});
+  assert.equal(tries, 2);
+  let n = 0;
+  const flaky = createStorage({ url: "https://p.supabase.co", key: "k", fetcher: async () => { if (n++ === 0) throw new Error("ECONNRESET"); return { ok: true, json: async () => [{ path: "a.jpg", signedURL: "/object/sign/entregas/a.jpg?t=1" }] }; } });
+  assert.equal((await flaky.signMany(["a.jpg"]))["a.jpg"], "https://p.supabase.co/storage/v1/object/sign/entregas/a.jpg?t=1");
 });

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import "./lab.css";
 import { formatMoney, toDisplay, toUsd, rateNote } from "./currency.mjs";
 import { useCurrency } from "./CurrencyControls";
+import { QualityCostChart } from "./QualityCostChart";
 
 // Model lab: which model does each job best for what it costs, measured by blind judges, and the
 // three profiles that come out of it. Method in docs/BENCHMARK_STRATEGY.md.
@@ -14,59 +15,63 @@ const num = (v, digits = 2) => (Number.isFinite(v) ? v.toLocaleString("pt-BR", {
 const usd = (v, digits = 4) => formatMoney(v, digits);
 const short = (model) => model.split("/").pop();
 
-function QualityCostChart({ rows, picks, floor }) {
-  const [hover, setHover] = useState(null);
-  const W = 900, H = 340, pad = { l: 44, r: 16, t: 14, b: 40 };
-  const costs = rows.map((r) => r.cost).filter((c) => c > 0);
-  const lo = Math.log10(Math.min(...costs) / 1.6), hi = Math.log10(Math.max(...costs) * 1.6);
-  const x = (c) => pad.l + ((Math.log10(c) - lo) / (hi - lo)) * (W - pad.l - pad.r);
-  const y = (m) => pad.t + ((5 - m) / 4) * (H - pad.t - pad.b);
-  const ticks = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1].filter((t) => Math.log10(t) >= lo && Math.log10(t) <= hi);
-  const picked = (model) => Object.entries(picks || {}).filter(([, m]) => m === model).map(([k]) => PROFILES.find((p) => p[0] === k)[1]);
+// Video: each candidate is one finished film. Quality is the judges' score (1–5) where the round has one; the
+// human blind vote decides, so its winners are ringed. No quality floor: one film per candidate is not a sample.
+const minutesOf = (s) => (Number.isFinite(s) && s > 0 ? (s < 60 ? `${Math.round(s)} s` : `${num(s / 60, 1)} min`) : "—");
+const VIDEO_RULES = { essencial: "O vídeo qualificado mais barato", equilibrado: "O mais barato a até 0,25 ponto da melhor nota dos juízes", excelencia: "O escolhido no voto cego mais recente" };
+function VideoLab({ rows, runs, picks }) {
+  const ids = new Set(rows.flatMap((r) => r.runs));
+  const spent = (runs || []).filter((r) => ids.has(r.id)).reduce((n, r) => n + (Number(r.spent_usd) || 0), 0);
+  const sorted = [...rows].sort((a, b) => Number(b.voted) - Number(a.voted) || (b.mean ?? -1) - (a.mean ?? -1) || (a.cost ?? 1e9) - (b.cost ?? 1e9));
   return (
-    <figure className="lab-chart">
-      <div className="lab-chart-scroll" tabIndex={0} role="region" aria-label="Gráfico de nota por custo; role para o lado no celular">
-      <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Nota média por custo por texto, um ponto por modelo">
-        {[1, 2, 3, 4, 5].map((m) => (
-          <g key={m}>
-            <line className="lab-grid" x1={pad.l} x2={W - pad.r} y1={y(m)} y2={y(m)} />
-            <text className="lab-axis" x={pad.l - 8} y={y(m) + 4} textAnchor="end">{m}</text>
-          </g>
-        ))}
-        <line className="lab-floor" x1={pad.l} x2={W - pad.r} y1={y(floor)} y2={y(floor)} />
-        <text className="lab-axis lab-floor-label" x={W - pad.r} y={y(floor) - 6} textAnchor="end">piso {num(floor, 1)}</text>
-        {ticks.map((t) => (
-          <text key={t} className="lab-axis" x={x(t)} y={H - pad.b + 18} textAnchor="middle">{formatMoney(t, toDisplay(t) < 0.01 ? 3 : toDisplay(t) < 1 ? 2 : 1)}</text>
-        ))}
-        <text className="lab-axis" x={(W + pad.l) / 2} y={H - 6} textAnchor="middle">custo por texto (escala logarítmica)</text>
-        {rows.filter((r) => r.cost > 0 && Number.isFinite(r.mean)).map((r) => {
-          const names = picked(r.model);
+    <>
+      <section className="r-panel lab-stats" aria-label="Resumo do benchmark de vídeo">
+        <h3>Este benchmark · vídeo</h3>
+        <div className="lab-stat-grid">
+          <div><small className="label">Gasto</small><b>{usd(spent, 2)}</b><span>{ids.size} rodadas: geração, imagens, escrita e juízes</span></div>
+          <div><small className="label">Candidatos</small><b>{rows.length}</b><span>{rows.filter((r) => Number.isFinite(r.mean)).length} com nota de juiz</span></div>
+          <div><small className="label">Escolhidos no voto cego</small><b>{rows.filter((r) => r.voted).length}</b><span>o voto humano decide; juízes são sinal</span></div>
+        </div>
+      </section>
+      <div className="lab-profiles">
+        {PROFILES.map(([id, name]) => {
+          const row = rows.find((r) => r.model === picks?.[id]);
           return (
-            <g key={r.model} className="lab-dot" role="img" tabIndex={0} onMouseEnter={() => setHover(r)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(r)} onBlur={() => setHover(null)} aria-label={`${short(r.model)}: nota ${num(r.mean)}, ${usd(r.cost)} por texto${r.qualified ? ", qualificado" : ""}${names.length ? `, perfil ${names.join(" e ")}` : ""}`}>
-              <circle cx={x(r.cost)} cy={y(r.mean)} r="14" fill="transparent" />
-              {names.length > 0 && <circle className="lab-pick" cx={x(r.cost)} cy={y(r.mean)} r="9" />}
-              <circle className={r.qualified ? "lab-mark ok" : "lab-mark no"} cx={x(r.cost)} cy={y(r.mean)} r="5" />
-              {names.length > 0 && (x(r.cost) > W * 0.62
-                ? <text className="lab-label" x={x(r.cost) - 14} y={y(r.mean) + 4} textAnchor="end">{short(r.model)} · {names.join(", ")}</text>
-                : <text className="lab-label" x={x(r.cost) + 14} y={y(r.mean) + 4}>{short(r.model)} · {names.join(", ")}</text>)}
-            </g>
+            <section className="r-panel" key={id}>
+              <small className="label">{name}</small>
+              <h3>{row ? row.model : "Nenhum qualificado ainda"}</h3>
+              {row && <p>{Number.isFinite(row.mean) ? `Nota ${num(row.mean)} · ` : ""}{usd(row.cost, 2)} por vídeo{Number.isFinite(row.p50) && row.p50 > 0 ? ` · ${minutesOf(row.p50)}` : ""}</p>}
+              <p className="field-help">{VIDEO_RULES[id]}</p>
+            </section>
           );
         })}
-      </svg>
       </div>
-      {hover && (
-        <div className="lab-tip" role="status">
-          <b>{short(hover.model)}</b>
-          <span>Nota {num(hover.mean)} · {usd(hover.cost)} por texto · {hover.p50 ?? "—"} s</span>
-          <span>{hover.judged} peças avaliadas · {hover.qualified ? "qualificado" : hover.why}</span>
+      <p className="field-help">Qualifica para vídeo quem venceu um voto cego ou teve nota dos juízes ≥ 4,0 (cada candidato é um filme só). Os juízes automáticos discordaram do voto humano nas rodadas com vídeo gerado; por isso a Excelência segue o voto. Sinais a considerar: GPT-6.2 Sol ficou em último no juiz Gemini do EXP-332, e Gemini 4 Neon inventou um símbolo para a marca.</p>
+      <section className="r-panel">
+        <h3>Nota × custo</h3>
+        <p className="field-help">Nota dos juízes de 1 a 5 (no EXP-337 a nota do juiz Gemini, de 0 a 10, dividida por 2). Candidatos sem custo de geração ou sem nota ficam só na tabela.</p>
+        <QualityCostChart rows={rows} unit="vídeo" pickLegend="Escolhido por um perfil" labelsFor={(r) => [...Object.entries(picks || {}).filter(([, m]) => m === r.model).map(([k]) => PROFILES.find((p) => p[0] === k)[1]), ...(r.voted ? ["voto cego"] : [])]} />
+        <div className="lab-table-wrap" tabIndex={0} role="region" aria-label="Tabela dos vídeos avaliados">
+          <table className="lab-table">
+            <caption className="sr-only">Vídeos avaliados</caption>
+            <thead><tr><th scope="col">Modelo</th><th scope="col">Nota</th><th scope="col">Custo por vídeo</th><th scope="col">Tempo</th><th scope="col">Rodada</th><th scope="col">Voto cego</th><th scope="col">Situação</th></tr></thead>
+            <tbody>
+              {sorted.map((r) => (
+                <tr key={r.model}>
+                  <th scope="row">{r.model}</th>
+                  <td>{num(r.mean)}</td>
+                  <td>{usd(r.cost, 2)}</td>
+                  <td>{minutesOf(r.p50)}</td>
+                  <td>{r.runs.join(", ")}</td>
+                  <td>{r.voted ? "✓ Escolhido" : "—"}</td>
+                  <td className="lab-why">{r.qualified ? "✓ Qualificado" : r.why}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      )}
-      <figcaption className="lab-legend">
-        <span><i className="lab-key ok" /> Qualificado</span>
-        <span><i className="lab-key no" /> Não qualificado</span>
-        <span><i className="lab-key pick" /> Escolhido por um perfil</span>
-      </figcaption>
-    </figure>
+      </section>
+    </>
   );
 }
 
@@ -171,17 +176,19 @@ export function ModelLab() {
     ? (() => { const list = formats.map(balancedOf).filter(Boolean); return list.length ? { mean: avgOf(list.map((r) => r.mean)), cost: avgOf(list.map((r) => r.cost)), p50: Math.round(avgOf(list.map((r) => r.p50).filter(Number.isFinite))), formats: list.length } : null; })()
     : balancedOf(view);
   const stat = view === "Geral" ? data.stats?.overall : data.stats?.byFormat?.[view];
+  const videoRows = (scope?.models || []).filter((m) => m.task === "video");
   return (
     <div className="lab">
       <section className="r-panel">
         <h2>Laboratório de modelos</h2>
         <p>Cada modelo escreve o mesmo texto, com as mesmas fontes e instruções. Juízes cegos de outras famílias dão notas de 1 a 5 em clareza, evidência, voz e utilidade, sem saber quem escreveu. Um modelo é qualificado com nota média ≥ {num(floor.mean, 1)}, nenhuma evidência abaixo de {floor.evidence} e pelo menos {floor.minItems} textos avaliados.</p>
-        <p className="field-help">Redator: {view === "Geral" ? "todos os tipos de conteúdo juntos, só como referência" : `só ${view}`}. O melhor modelo muda com o formato, por isso os perfis que valem na plataforma são os de cada tipo de conteúdo.</p>
+        <p className="field-help">{view !== "Geral" && !rows.length && videoRows.length ? `Vídeo: ${view}. Cada candidato é um filme pronto (escrito em código por um LLM ou gerado por um modelo de vídeo), com a mesma narração, trilha e camada de texto.` : <>Redator: {view === "Geral" ? "todos os tipos de conteúdo juntos, só como referência" : `só ${view}`}. O melhor modelo muda com o formato, por isso os perfis que valem na plataforma são os de cada tipo de conteúdo.</>}</p>
         <div className="r-tabs lab-formats" role="tablist" aria-label="Tipo de conteúdo">
           {["Geral", ...formats].map((name) => <button key={name} type="button" role="tab" aria-selected={view === name} onClick={() => setView(name)}>{name}</button>)}
         </div>
         <p className="field-help">Valores em {current.currency === "BRL" ? "reais" : "dólares"}; os provedores cobram em dólar. {rateNote(current)}.</p>
       </section>
+      {view !== "Geral" && !rows.length && videoRows.length > 0 ? <VideoLab rows={videoRows} runs={data.runs} picks={scope?.profiles?.video} /> : <>
       <BenchmarkStats stat={stat} delivered={delivered} view={view} />
       {rows.length ? (
         <>
@@ -194,7 +201,7 @@ export function ModelLab() {
                   <thead><tr><th>Tipo de conteúdo</th>{PROFILES.map(([id, name]) => <th key={id}>{name}</th>)}</tr></thead>
                   <tbody>
                     {formats.map((fmt) => {
-                      const p = data.summary.byFormat[fmt]?.profiles?.[task];
+                      const p = data.summary.byFormat[fmt]?.profiles?.[task] || data.summary.byFormat[fmt]?.profiles?.video;
                       return (
                         <tr key={fmt}>
                           <th scope="row"><button type="button" className="text-button" onClick={() => setView(fmt)}>{fmt}</button></th>
@@ -233,7 +240,7 @@ export function ModelLab() {
               </dl>
               <p className="field-help">Cada texto recebe notas de 1 a 5 de dois juízes, que não sabem qual modelo escreveu. A nota do modelo é a média de todos os textos. A checagem automática confere se as fontes citadas existem, se as citações estão literalmente na fonte e se o texto liga o tema à marca.</p>
             </details>
-            <QualityCostChart rows={rows} picks={picks} floor={floor.mean} />
+            <QualityCostChart rows={rows} floor={floor.mean} labelsFor={(r) => Object.entries(picks || {}).filter(([, m]) => m === r.model).map(([k]) => PROFILES.find((p) => p[0] === k)[1])} />
             <div className="lab-table-wrap" tabIndex={0} role="region" aria-label="Tabela dos modelos avaliados">
               <table className="lab-table">
                 <caption className="sr-only">Redatores avaliados · {view}</caption>
@@ -259,6 +266,7 @@ export function ModelLab() {
       ) : (
         <section className="r-panel"><p>Nenhuma rodada desta função entrou nos totais ainda. As rodadas abaixo ficam no histórico.</p></section>
       )}
+      </>}
       <section className="r-panel">
         <h3>Rodadas</h3>
         <ul className="lab-runs">
