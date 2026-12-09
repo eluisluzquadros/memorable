@@ -1,0 +1,107 @@
+// Deliveries: finished work handed to an account (pieces, benchmark results), shown in the "Entregas" page.
+// Files live in a private Supabase Storage bucket and are served only through short-lived signed links,
+// to the account that owns the delivery. A benchmark delivery points at lab rounds (bench_runs/bench_items)
+// and its table is built from them on every read, so the lab stays the single source of the numbers.
+import { openDb } from "./sql.mjs";
+
+export const BUCKET = "entregas";
+const SCHEMA = `PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, workspace TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, summary TEXT, experiment TEXT, files TEXT NOT NULL DEFAULT '[]', runs TEXT NOT NULL DEFAULT '[]', facts TEXT NOT NULL DEFAULT '[]', sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);`;
+
+const parse = (v, fallback) => (v == null ? fallback : typeof v === "string" ? JSON.parse(v) : v);
+const json = (v) => JSON.stringify(v ?? []);
+
+export function createDeliveryStore(filename) {
+  const db = openDb(filename, SCHEMA);
+  const row = (r) => r && { ...r, files: parse(r.files, []), runs: parse(r.runs, []), facts: parse(r.facts, []), sort: Number(r.sort || 0) };
+  return {
+    async list(userId, workspace) {
+      return (await db.all("SELECT * FROM deliveries WHERE user_id=? AND workspace=? ORDER BY sort, created_at DESC", userId, workspace)).map(row);
+    },
+    async save(d) {
+      await db.run(
+        "INSERT INTO deliveries (id, user_id, workspace, kind, title, summary, experiment, files, runs, facts, sort, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, workspace=excluded.workspace, kind=excluded.kind, title=excluded.title, summary=excluded.summary, experiment=excluded.experiment, files=excluded.files, runs=excluded.runs, facts=excluded.facts, sort=excluded.sort",
+        d.id, d.user_id, d.workspace, d.kind, d.title, d.summary || null, d.experiment || null, json(d.files), json(d.runs), json(d.facts), d.sort || 0, d.created_at || new Date().toISOString(),
+      );
+    },
+    close: () => db.close(),
+  };
+}
+
+// Signed, time-limited link to a private object. Without Storage configured (laptop, tests) files have no link.
+export function createStorage({ url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY, fetcher = fetch } = {}) {
+  const base = url?.trim().replace(/\/$/, "");
+  const ready = Boolean(base && key?.trim());
+  const headers = () => ({ Authorization: `Bearer ${key.trim()}`, apikey: key.trim() });
+  const objectPath = (p) => p.split("/").map(encodeURIComponent).join("/");
+  return {
+    ready,
+    async sign(path, expiresIn = 3600) {
+      if (!ready) return null;
+      const r = await fetcher(`${base}/storage/v1/object/sign/${BUCKET}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn }), signal: AbortSignal.timeout(10000) });
+      if (!r.ok) return null;
+      const d = await r.json();
+      return d?.signedURL ? `${base}/storage/v1${d.signedURL}` : null;
+    },
+    // Every link of a page in one request (POST /object/sign/{bucket} with paths): path → url, null when it failed.
+    async signMany(paths, expiresIn = 3600) {
+      if (!ready || !paths.length) return {};
+      try {
+        const r = await fetcher(`${base}/storage/v1/object/sign/${BUCKET}`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn, paths }), signal: AbortSignal.timeout(20000) });
+        if (!r.ok) return {};
+        const list = await r.json();
+        return Object.fromEntries((Array.isArray(list) ? list : []).filter((x) => x?.signedURL && !x.error).map((x) => [x.path, `${base}/storage/v1${x.signedURL}`]));
+      } catch { return {}; }
+    },
+    async upload(path, body, contentType) {
+      if (!ready) throw new Error("Storage do Supabase não configurado.");
+      const r = await fetcher(`${base}/storage/v1/object/${BUCKET}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": contentType, "x-upsert": "true", "cache-control": "3600" }, body });
+      if (!r.ok) throw new Error(`Falha ao enviar ${path}: HTTP ${r.status} ${await r.text()}`);
+    },
+  };
+}
+
+// One line per candidate of a lab round: what the client needs to compare models (quality, speed, cost).
+// Quality favours the human blind vote; judge signals come after it. Costs stay in dollars (converted on screen).
+export function benchmarkTable(run, items) {
+  const quality = (i) => {
+    const s = i.scores || {}, parts = [];
+    if (s.usuario?.voto_cego) parts.push(`Voto cego: ${s.usuario.voto_cego}`);
+    if (Number.isFinite(i.mean)) parts.push(`Juízes: ${Number(i.mean).toFixed(1)}/5`);
+    const g = s.gemini_comparativo;
+    if (g?.nota_media != null) parts.push(`Gemini: ${g.nota_media}/10`);
+    else if (g?.posicao_media != null) parts.push(`Gemini: ${g.posicao_media}º em média`);
+    else if (g?.resultado) parts.push(`Gemini: ${g.resultado}`);
+    return parts.join(" · ") || "—";
+  };
+  const winner = (i) => /preferido|1º/.test(i.scores?.usuario?.voto_cego || "");
+  const rows = items.filter((i) => i.status === "done").map((i) => ({
+    model: i.model,
+    provider: i.provider,
+    quality: quality(i),
+    winner: winner(i),
+    seconds: Number.isFinite(i.seconds) ? i.seconds : null,
+    costUsd: Number.isFinite(i.cost_usd) ? i.cost_usd : null,
+    credits: Number.isFinite(i.credits) ? i.credits : null,
+    note: [i.checks?.defeitos, i.checks?.notes, i.output?.notes].filter(Boolean).join(" · ") || null,
+  }));
+  rows.sort((a, b) => Number(b.winner) - Number(a.winner) || (a.costUsd ?? 1e9) - (b.costUsd ?? 1e9));
+  return { id: run.id, experiment: run.experiment, title: run.title, decision: run.config?.decision || null, method: run.config?.method || null, notes: run.notes || null, spentUsd: run.spent_usd, at: run.created_at, rows };
+}
+
+// What the Entregas page receives: the account's deliveries, files with signed links, benchmark tables.
+export async function deliveriesView({ store, lab, storage }, userId, workspace) {
+  const list = await store.list(userId, workspace);
+  const links = await storage.signMany(list.flatMap((d) => d.files.map((f) => f.path).filter(Boolean)));
+  const out = [];
+  for (const d of list) {
+    const files = d.files.map((f) => ({ ...f, url: links[f.path] || null }));
+    const tables = [];
+    for (const id of d.runs) {
+      const run = await lab.run(id);
+      if (run) tables.push(benchmarkTable(run, await lab.items(id)));
+    }
+    out.push({ id: d.id, kind: d.kind, title: d.title, summary: d.summary, experiment: d.experiment, facts: d.facts, files, tables, created_at: d.created_at });
+  }
+  return { deliveries: out, storage: storage.ready };
+}

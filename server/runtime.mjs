@@ -22,6 +22,7 @@ import { openDb, usingPostgres } from './sql.mjs';
 import { createTasks, bufferedRequest, capturedResponse } from './tasks.mjs';
 import { createLabStore, labView, generationSetups, billCheck } from './lab.mjs';
 import { createFx } from './fx.mjs';
+import { createDeliveryStore, createStorage, deliveriesView } from './deliveries.mjs';
 import { createPlatform, toCredits } from './platform.mjs';
 import { writerFor } from '../src/model-roles.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -80,6 +81,8 @@ async function brandOf(req, input, pathname) {
 const BUDGET_ROUTES = new Set(["/api/squad", "/api/production", "/api/council", "/api/refine", "/api/video-scripts/generate", "/api/brand-dna", "/api/group-coherence", "/api/radar/analyse"]);
 const lab = createLabStore(path.join(dataDir, 'lab.sqlite'));
 const fx = createFx();
+const deliveries = createDeliveryStore(path.join(dataDir, 'deliveries.sqlite'));
+const storage = createStorage();
 // Each role can run on its own model: the account's choice first, then MEMORABLE_MODEL_<ROLE>, then the default.
 const ROLE_ENV = { writer: 'MEMORABLE_MODEL_WRITER', reviewer: 'MEMORABLE_MODEL_REVIEWER', judge: 'MEMORABLE_MODEL_JUDGE' };
 function roleModelName(role, requested) {
@@ -364,6 +367,14 @@ async function handle(req, res) {
     }
     // Public: the dollar-to-real rate the screens use to show costs in reais.
     if (req.method === 'GET' && url.pathname === '/api/fx') return send(res, 200, await fx());
+    // Entregas da conta: peças finalizadas e resultados de benchmark, com links assinados de curta duração.
+    if (req.method === 'GET' && url.pathname === '/api/deliveries') {
+      const user = await accounts.lookup(req);
+      if (!user) return send(res, 401, { error: 'Entre na sua conta.' });
+      const workspace = url.searchParams.get('workspace') || '';
+      if (!(await accounts.workspaceActive(user.id, workspace))) return send(res, 404, { error: 'Marca não encontrada.' });
+      return send(res, 200, await deliveriesView({ store: deliveries, lab, storage }, user.id, workspace));
+    }
     if (req.method === 'GET' && url.pathname === '/api/budget') {
       const user = await accounts.lookup(req);
       if (!user) return send(res, 401, { error: 'Entre na sua conta para ver o uso do plano.' });

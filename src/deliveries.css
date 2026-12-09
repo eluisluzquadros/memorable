@@ -1,0 +1,29 @@
+.dl-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-bottom: 22px; }
+.dl-card > * { min-width: 0; }
+.dl-card header h2 { margin: 4px 0 6px; }
+.dl-card header p { margin: 0; max-width: 72ch; color: var(--muted, #5f5a50); }
+.dl-tag { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .06em; padding: 3px 9px; border-radius: 999px; background: var(--soft, rgba(0,0,0,.06)); }
+.dl-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0; }
+.dl-facts div { padding: 12px 14px; border: 1px solid var(--line, rgba(0,0,0,.1)); border-radius: 12px; }
+.dl-facts dt { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #5f5a50); }
+.dl-facts dd { margin: 4px 0 0; font-weight: 600; }
+.dl-facts small, .dl-bench small { display: block; font-weight: 400; font-size: 12px; color: var(--muted, #5f5a50); margin-top: 2px; }
+.dl-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.dl-file { margin: 0; border: 1px solid var(--line, rgba(0,0,0,.1)); border-radius: 12px; overflow: hidden; background: #000; }
+.dl-file.is-video { grid-column: span 1; }
+.dl-file img, .dl-file video { display: block; width: 100%; height: auto; object-fit: contain; background: #000; }
+.dl-file.is-image img { aspect-ratio: 4 / 5; }
+.dl-file.is-video video { aspect-ratio: 9 / 16; max-height: 560px; }
+.dl-file figcaption { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; background: var(--panel, #fff); color: inherit; }
+.dl-file figcaption a { color: inherit; display: inline-flex; }
+.dl-missing { padding: 12px; font-size: 13px; }
+.dl-bench h3 { margin: 6px 0; font-size: 16px; }
+.dl-decision { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; font-weight: 600; }
+.dl-table-wrap { overflow-x: auto; }
+.dl-bench table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.dl-bench th, .dl-bench td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line, rgba(0,0,0,.1)); }
+.dl-bench thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted, #5f5a50); }
+.dl-bench tbody th { font-weight: 600; }
+.dl-bench tr.is-winner { background: var(--soft, rgba(0,0,0,.04)); }
+.dl-method, .dl-rate, .dl-loading { font-size: 13px; color: var(--muted, #5f5a50); }
+.dl-empty { display: flex; gap: 10px; align-items: center; }

@@ -53,11 +53,13 @@ import {
   Compass,
   LogOut,
   Briefcase,
+  Package,
   PanelLeftClose,
   Megaphone,
   PanelLeftOpen,
 } from "lucide-react";
 import { Portfolio } from "./Portfolio";
+import { Deliveries } from "./Deliveries";
 import Landing, { Brand } from "./Landing";
 const LandingMotion = React.lazy(() => import("./LandingMotion"));
 import {
@@ -125,6 +127,7 @@ const navItems = [
   ["agentes", "Time de agentes", Users],
   ["resultados", "Resultados", Coins],
   ["portfolio", "Portfólio", Briefcase],
+  ["entregas", "Entregas", Package],
 ];
 const groupNavItems = [
   ["grupo", "Visão geral do grupo", LayoutDashboard],
@@ -581,7 +584,7 @@ function App({ account, initialData, persist, syncStatus, onLogout }) {
   );
   const activeSource = sources.find((s) => s.id === selectedSource);
   const contentRoute = tourOpen ? tourOrigin.current : route;
-  const renderPage = page => page === 'grupo' ? <GroupOverview/> : page === 'organizacao' ? <OrganizationSettings/> : page === 'painel' ? <Dashboard/> : page === 'guardar' ? <Guardar/> : page === 'vigiar' ? <Radar/> : page === 'escrever' ? <Writer/> : page === 'campanhas' ? <Campaigns/> : page === 'kanban' ? <Kanban/> : page === 'resultados' ? <Results/> : page === 'portfolio' ? <Portfolio/> : page === 'agentes' ? <Squad/> : page === 'admin' ? (account?.platformAdmin ? <PlatformAdmin/> : <Dashboard/>) : page === 'aprovar' ? <Aprovar/> : page === 'publicar' ? <Publicar/> : page === 'caderno' ? <Caderno/> : page === 'cerebro' ? <SecondBrain/> : <Configuracoes/>;
+  const renderPage = page => page === 'grupo' ? <GroupOverview/> : page === 'organizacao' ? <OrganizationSettings/> : page === 'painel' ? <Dashboard/> : page === 'guardar' ? <Guardar/> : page === 'vigiar' ? <Radar/> : page === 'escrever' ? <Writer/> : page === 'campanhas' ? <Campaigns/> : page === 'kanban' ? <Kanban/> : page === 'resultados' ? <Results/> : page === 'portfolio' ? <Portfolio/> : page === 'entregas' ? <Deliveries/> : page === 'agentes' ? <Squad/> : page === 'admin' ? (account?.platformAdmin ? <PlatformAdmin/> : <Dashboard/>) : page === 'aprovar' ? <Aprovar/> : page === 'publicar' ? <Publicar/> : page === 'caderno' ? <Caderno/> : page === 'cerebro' ? <SecondBrain/> : <Configuracoes/>;
   useEffect(() => {
     let dismissed = tourDismissed.current;
     try { dismissed ||= sessionStorage.getItem(tourSessionKey) === 'true'; } catch {}

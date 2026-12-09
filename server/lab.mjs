@@ -260,7 +260,8 @@ export function generationSetups(list = []) {
 // app, which keeps its own record on the developer's machine).
 export function billCheck(usage, runs, all) {
   if (!usage || !Number.isFinite(usage.total)) return null;
-  const benchmark = runs.reduce((n, r) => n + (Number(r.spent_usd) || 0), 0);
+  // Rounds that also paid other providers (Higgsfield video) record the OpenRouter part in config.openrouter_usd.
+  const benchmark = runs.reduce((n, r) => n + (Number(r.config?.openrouter_usd ?? r.spent_usd) || 0), 0);
   const recorded = benchmark + all.accounts + all.unowned;
   return {
     charged: usage.total, benchmark, accounts: all.accounts, unowned: all.unowned, recorded,
