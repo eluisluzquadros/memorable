@@ -207,3 +207,16 @@ test("vídeo: só filmes com nota entram no ranking, custo por segundo e perfis 
   assert.equal(models.find((m) => m.model === "gerado/y").voted, true);
   assert.equal(s.profiles.video, null);
 });
+
+test("vídeo com ranking do EXP-342: Excelência = 1º, Equilibrado = mais barato do top 10 a ≤ 60% do custo, Essencial = mais barato na metade de cima", () => {
+  const runs = [{ id: "V", task: "video", config: { briefs: [{ id: "b", format: "Vídeo curto (Reels)" }] } }];
+  const film = (model, posicao, cost, mean = 4) => ({ run_id: "V", brief_id: "b", role: "video", model, status: "done", mean, cost_usd: cost, output: { videoSeconds: 30 }, scores: { exp342: { posicao } }, created_at: "2026-12-09" });
+  const items = [film("a", 1, 3.4), film("b", 2, 3.2), film("c", 3, 3.3), film("d", 4, 0.69), film("e", 5, 4.2), film("f", 6, 1.5), film("g", 7, 0.05), film("h", 8, 0.03)];
+  const s = labSummary(items, runs).byFormat["Vídeo curto (Reels)"];
+  // b custa 94% de a (só troca o redator): não é Equilibrado; o mais barato do top 10 a ≤ 60% é h
+  assert.deepEqual(s.profiles.video, { excelencia: "a", equilibrado: "h", essencial: "d" });
+  const g = s.models.find((m) => m.model === "g");
+  assert.equal(g.qualified, false);
+  assert.match(g.why, /7º no ranking/);
+  assert.equal(s.models.find((m) => m.model === "d").qualified, true);
+});

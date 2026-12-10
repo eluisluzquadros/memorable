@@ -34,7 +34,16 @@ const workspace = state.workspaces.find((w) => w.name === workspaceName && !w.ar
 if (!workspace) throw new Error(`Workspace "${workspaceName}" não encontrado.`);
 const already = new Set(state.sources.filter((s) => s.workspace === workspace && s.origin === origin).map((s) => s.extraction?.fileName));
 
-const added = [];
+// Each source is saved as soon as it is read, so an interruption (credits, network) loses nothing.
+let backedUp = false, saved = 0;
+async function persist(source) {
+  for (let attempt = 1; ; attempt++) {
+    const current = await accounts.read(user);
+    if (!backedUp) { await db.run("INSERT INTO account_state_backups (user_id, revision, document, created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING", user.id, current.revision, JSON.stringify(current.state), new Date().toISOString()); backedUp = true; console.log(`backup da revisão ${current.revision} gravado`); }
+    try { await accounts.save(user, { state: { ...current.state, sources: [source, ...current.state.sources] }, revision: current.revision }); saved++; return; }
+    catch (e) { if (e.status !== 409 || attempt >= 3) throw e; }
+  }
+}
 for (const file of files) {
   const name = path.basename(file);
   if (already.has(name)) { console.log(`já no acervo: ${name}`); continue; }
@@ -49,25 +58,14 @@ for (const file of files) {
   }
   let enriched = {};
   try { enriched = await enrichReference(read, model); } catch { enriched = { keywordSource: "heuristic" }; }
-  added.push({
+  await persist({
     ...read, ...enriched, ...(image ? { image } : {}),
     id: crypto.randomUUID(), workspace, origin, url: url || "", citable: true, shared: false, editorialRole: "owned",
     date: new Date().toISOString(), feedback: "", demo: false, tags: ["dna", "instagram"],
   });
-  console.log(`lido: ${name} → ${read.title}`);
+  console.log(`lido e salvo: ${name} → ${read.title}`);
 }
 
-if (added.length) {
-  // Save against the latest revision; keep a copy of it first.
-  for (let attempt = 1; ; attempt++) {
-    const current = await accounts.read(user);
-    await db.run("INSERT INTO account_state_backups (user_id, revision, document, created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING", user.id, current.revision, JSON.stringify(current.state), new Date().toISOString());
-    try {
-      await accounts.save(user, { state: { ...current.state, sources: [...added, ...current.state.sources] }, revision: current.revision });
-      console.log(`backup da revisão ${current.revision} gravado; ${added.length} fontes salvas (revisão ${current.revision + 1}).`);
-      break;
-    } catch (e) { if (e.status !== 409 || attempt >= 3) throw e; console.log("a conta mudou durante a importação; tentando de novo sobre a revisão nova"); }
-  }
-}
+console.log(`${saved} fontes salvas no acervo.`);
 console.log(`tokens: entrada ${spent.input}, saída ${spent.output}${spent.cost ? `, US$ ${spent.cost.toFixed(4)}` : ""}`);
 await closePool();

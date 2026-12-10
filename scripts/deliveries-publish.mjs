@@ -82,21 +82,23 @@ const deliveries = [];
 deliveries.push({
   id: "bench-video-337", kind: "overview", sort: 0, experiment: "EXP-328 → EXP-339",
   title: "Benchmark de vídeo: resultado final",
-  summary: "Um mesmo Reels de 30 s (Esfera Conecta) feito de cinco jeitos ao longo de quatro rodadas: animação em código escrita por 7 LLMs, três modelos de vídeo (Seedance 2.5, HappyWan, MAGI-2) e híbridos, sempre com a mesma narração, trilha e camada de texto. A qualidade é decidida por voto cego no celular; juízes automáticos entram como sinal. Abaixo, cada rodada com o que foi gerado, as etapas e o teste cego.",
+  summary: "Um mesmo Reels de 30 s (Esfera Conecta) feito de vários jeitos ao longo das rodadas: animação em código escrita por LLMs, três modelos de vídeo (Seedance 2.5, HappyWan, MAGI-2), híbridos e camadas de texto escritas por 5 LLMs sobre a mesma filmagem, sempre com a mesma narração e trilha. No fim, um ranking único (EXP-342) julgou todos os filmes com a mesma rubrica e os mesmos juízes, mais um torneio de comparação direta; seus votos cegos entram ao lado como sinal.",
   facts: [
-    { label: "Modelo vencedor", value: "HappyWan 720p", hint: "Alibaba Wan 4.0, pela API da Higgsfield" },
-    { label: "Geração por Reels de 30 s", usd: 3.0, hint: "o vencedor anterior (Seedance com rascunhos) custava US$ 15" },
-    { label: "Imagens de referência (12 planos)", usd: 0.69, hint: "Nano Banana via OpenRouter, uma vez por roteiro" },
-    { label: "Voz, texto, marca e legendas", value: "R$ 0", hint: "narração Gemini TTS (cota gratuita); texto sempre em código" },
+    { label: "Excelência", value: "Opus 5.5 escrevendo a camada sobre HappyWan 720p", hint: "≈ US$ 3,37 por Reels de 30 s; 2º no ranking único e 2º no seu voto" },
+    { label: "Equilibrado", value: "HappyWan 480p com a camada em código", hint: "≈ US$ 1,50 por 30 s; o mais barato do top 10 a até 60% do custo da Excelência" },
+    { label: "Essencial", value: "Imagens por plano animadas em código", hint: "≈ US$ 0,69 por roteiro; sem vídeo gerado" },
+    { label: "Seu 1º lugar no último voto cego", value: "HappyWan 720p com a camada do Opus na sessão", hint: "a versão final; os juízes não a diferenciam dos outros vídeos gerados" },
   ],
   steps: [
-    { title: "EXP-328 · 18/11.", text: "Rodada 1: duas cenas em código (Sonnet, Opus, DeepSeek) e em modelos de vídeo (Happy Horse, Kling). Teste de voz: Charon escolhida de ouvido." },
+    { title: "EXP-328 · 18/11.", text: "Rodada 1: duas cenas em código e em modelos de vídeo. Teste de voz: Charon escolhida de ouvido." },
     { title: "EXP-332 · 24/11.", text: "Reels de 30 s: 7 LLMs escrevem o filme em código × Seedance 2.5 × híbrido. Voto cego: Seedance (US$ 15)." },
     { title: "EXP-333 · 24/11.", text: "Cortar custo do Seedance: imagens por plano e uma geração 30 s 480p sem rascunho empatam com o vencedor a ~28 % do custo." },
     { title: "EXP-337 · 08/12.", text: "HappyWan × MAGI-2 × Seedance, mesmo roteiro e mesma camada de texto. Voto cego: HappyWan 720p, a 1/5 do custo." },
     { title: "EXP-339 · 09/12.", text: "Carrossel e Reels só em código, na identidade da Esfera.Legal, para teste cego contra o time humano." },
+    { title: "EXP-343 · 09/12.", text: "Os 5 melhores LLMs escrevem a camada de texto sobre a mesma filmagem do HappyWan 720p da versão final." },
+    { title: "EXP-342 · 09/12.", text: "Rejulgamento único de 25 filmes + torneio entre os 10 melhores + seu voto cego entre os 4 finalistas. Perfis definidos." },
   ],
-  runs: ["EXP-308-v1", "EXP-332", "EXP-333", "EXP-337"],
+  runs: ["EXP-332", "EXP-333", "EXP-337", "EXP-343"],
   files: [await file(`${RV}/bench/happywan-30s-720p-final/video.mp4`, "exp-337/vencedor-happywan-720p", { label: "Vencedor: HappyWan 720p (versão final)", group: "Vídeo vencedor", model: "HappyWan 720p", costUsd: 3.0 })],
   blind: [],
 });
@@ -266,7 +268,73 @@ deliveries.push({
   });
 }
 
-// ---------- 5 · EXP-339 ----------
+// ---------- 5 · EXP-343: camadas escritas por 5 LLMs ----------
+{
+  const src343 = read("scripts/bench-video-343.mjs");
+  const camadaPrompt = src343.slice(src343.indexOf("camada: `") + 9, src343.indexOf("`,", src343.indexOf("camada: `")));
+  const B = `${RV}/bench`;
+  const layer = [["anthropic-claude-opus-5-5", "Claude Opus 5.5", 0.3745], ["anthropic-claude-sonnet-5-5", "Claude Sonnet 5.5", 0.2404], ["google-gemini-4-neon", "Gemini 4 Neon", 0.5254], ["google-gemini-4-carbon", "Gemini 4 Carbon", 0.3168], ["openai-gpt-6-2-sol", "GPT-6.2 Sol", 0.0735]];
+  const files = [textDoc("Pedido aos 5 LLMs (prompt de sistema da camada)", camadaPrompt, "mais o cenário corrigido (assinatura Esfera.Legal), os planos filmados com seus tempos, a narração palavra a palavra e as legendas")];
+  for (const [slugM, name, cost] of layer) files.push(await file(`${B}/343-${slugM}-camada/video.mp4`, `exp-343/camada-${slugM}`, { label: `${name} · camada`, group: "As 5 camadas (mesma filmagem do HappyWan 720p)", model: name, costUsd: 3 + cost, note: `escrita US$ ${cost.toFixed(2)} + filmagem US$ 3,00` }));
+  const map = JSON.parse(read("D:/Memoravel/exp-342/.mapa-voto-342.json"));
+  const fileFor = { "anthropic/claude-opus-5.5 · camada": "anthropic-claude-opus-5-5", "anthropic/claude-sonnet-5.5 · camada": "anthropic-claude-sonnet-5-5", "google/gemini-4-neon · camada": "google-gemini-4-neon" };
+  for (const [code, who] of Object.entries(map)) {
+    const final = /U final/.test(who);
+    files.push(await file(final ? `${B}/happywan-30s-720p-final/video.mp4` : `${B}/343-${fileFor[who]}-camada/video.mp4`, final ? "exp-337/vencedor-happywan-720p" : `exp-343/camada-${fileFor[who]}`, { letter: code, group: "voto-342", label: final ? "HappyWan 720p · camada do Claude Opus 5.5 na sessão (versão final)" : `${who.split("/")[1].replace(" · camada", "")} · camada pela API`, model: who }));
+  }
+  deliveries.push({
+    id: "exp-343", kind: "benchmark", sort: 5, experiment: "EXP-343",
+    title: "Quem escreve melhor a camada de texto: 5 LLMs sobre a mesma filmagem",
+    summary: "Na versão final só o Claude Opus 5.5 (na sessão) tinha escrito a camada de texto, legendas e marca. Aqui os 5 LLMs mais bem avaliados recebem exatamente o mesmo material (filmagem do HappyWan 720p, cenário com a assinatura corrigida, narração e trilha) e escrevem a própria camada. O Claude Fable 5.2 ficou de fora por não ter provedor que cumpra a política sem treino e sem retenção.",
+    facts: [
+      { label: "Melhor camada (juízes e seu voto)", value: "Claude Opus 5.5" },
+      { label: "Custo de escrita da camada", usd: 0.37, hint: "a filmagem (US$ 3,00) é a maior parte do custo" },
+      { label: "Ordem no seu voto e no torneio", value: "Opus > Neon > Sonnet", hint: "as duas medidas concordaram" },
+    ],
+    steps: [
+      { title: "Mesmo material para todos.", text: "Os planos filmados do HappyWan 720p chegam prontos (uma função mostra o quadro de cada instante); cada LLM escreve só a camada." },
+      { title: "Cenário corrigido.", text: "A primeira versão do cenário ainda assinava \"Escritório de advocacia\"; as 5 camadas foram reescritas com \"Esfera.Legal\"." },
+      { title: "Render e checagem iguais.", text: "24 fps, mesmo áudio; os saltos e o tempo parado que vêm da própria filmagem não contam contra o LLM." },
+      { title: "Variante descartada.", text: "Os mesmos LLMs também fizeram o filme só em código; por sua decisão ele ficou registrado e fora do julgamento." },
+      { title: "Voto cego 342.", text: "Você ordenou 4 finalistas: a versão final (camada do Opus na sessão) > Opus pela API > Neon > Sonnet." },
+    ],
+    runs: ["EXP-343"],
+    files,
+    blind: [{ group: "voto-342", title: "Voto cego 342 · 4 finalistas (17, 42, 58, 83)", question: "Mesma filmagem, narração e trilha; muda só quem escreveu a camada de texto.", result: "Seu voto: 83 > 58 > 42 > 17 (versão final > Opus API > Neon > Sonnet).", judge: "Torneio de juízes entre as camadas: Opus 2º, Neon 4º, Sonnet 5º no ranking único; a versão final não entrou no torneio (empatada no bloco dos vídeos gerados)." }],
+  });
+}
+
+// ---------- 6 · EXP-342: ranking único ----------
+{
+  const src342 = read("scripts/bench-video-342.mjs");
+  const rubric = src342.slice(src342.indexOf("const RUBRIC = `") + 16, src342.indexOf("`;", src342.indexOf("const RUBRIC = `")));
+  const srcT = read("scripts/bench-video-342-torneio.mjs");
+  const pairPrompt = srcT.slice(srcT.indexOf("const SYSTEM = `") + 16, srcT.indexOf("`;", srcT.indexOf("const SYSTEM = `")));
+  deliveries.push({
+    id: "exp-342", kind: "ranking", sort: 6, experiment: "EXP-342",
+    title: "Ranking único: todos os filmes com a mesma régua",
+    summary: "As notas das rodadas anteriores vinham de juízes e escalas diferentes. Aqui 25 filmes do mesmo briefing foram julgados com a mesma rubrica pelos mesmos três juízes, a nota de cada juiz foi normalizada e os 10 melhores se enfrentaram em comparação direta. Seus votos cegos aparecem ao lado de cada modelo.",
+    facts: [
+      { label: "Filmes julgados", value: "25", hint: "EXP-332, 333, 337 e 343" },
+      { label: "Custo do julgamento", usd: 3.62, hint: "juízes e torneio" },
+      { label: "Viés de posição medido", value: "40%", hint: "18 de 45 pares mudaram de escolha com a ordem: contaram como empate" },
+      { label: "Limite", value: "Juízes não separam vídeos gerados", hint: "7 filmes empataram em 11º–17º; a ordem ali saiu do desempate" },
+    ],
+    steps: [
+      { title: "Mesma rubrica, três juízes.", text: "Gemini 3.5 Flash assiste ao vídeo com som; Claude Sonnet 5.5 e GPT-6.2 Sol veem folhas de contato a cada 0,5 s. Nenhum modelo é julgado pela própria família." },
+      { title: "Nota normalizada por juiz.", text: "Um juiz que dá 5 para tudo deixa de pesar sozinho; um juiz severo deixa de puxar tudo para baixo." },
+      { title: "Torneio entre os 10 melhores.", text: "O juiz assiste a dois filmes e escolhe; cada par nas duas ordens; só conta a vitória que se repete. Força de cada filme por Bradley-Terry." },
+      { title: "Desempate.", text: "Defeitos e legibilidade, depois a checagem automática, depois o custo por segundo." },
+      { title: "Voto cego entre os 4 finalistas.", text: "Seu voto confirmou a ordem do torneio entre as camadas e mostrou que a versão final estava escondida no bloco empatado." },
+      { title: "Perfis.", text: "Excelência = 1º com custo de geração; Equilibrado = o mais barato do top 10 a até 60% do custo da Excelência; Essencial = o mais barato da metade de cima." },
+    ],
+    runs: ["EXP-332", "EXP-333", "EXP-337", "EXP-343"],
+    files: [textDoc("Rubrica do julgamento individual", rubric), textDoc("Pedido do torneio (comparação direta)", pairPrompt)],
+    blind: [],
+  });
+}
+
+// ---------- 7 · EXP-339 ----------
 {
   const files = [];
   for (let i = 1; i <= 4; i++) files.push(await file(`D:/Memoravel/exp-339/carrossel/final/carrossel-${i}.jpg`, `exp-339/carrossel-${i}`, { label: `Carrossel · card ${i}`, group: "Carrossel (4 cards, 4:5)" }));
@@ -277,7 +345,7 @@ deliveries.push({
   files.push(textDoc("Reels em código (HTML)", read("D:/Memoravel/exp-339/reels-nosso/reels.html")));
   files.push(textDoc("Trilha do Reels (sintetizada em código)", read("D:/Memoravel/exp-339/reels-nosso/sound.mjs")));
   deliveries.push({
-    id: "exp-339-pecas", kind: "pieces", sort: 5, experiment: "EXP-339",
+    id: "exp-339-pecas", kind: "pieces", sort: 7, experiment: "EXP-339",
     title: "Teste cego × time humano: carrossel e Reels da Esfera.Legal",
     summary: "Mesmo briefing do carrossel de lançamento da @aesferalegal (200 mil novas ações por mês; Capital, Geração de oportunidade, CRM e gestão), na identidade da marca. Tudo feito em código: nenhum modelo de imagem ou vídeo pago. Serão mostradas aos CEOs sem identificação, ao lado das peças do time humano.",
     facts: [

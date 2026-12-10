@@ -22,6 +22,10 @@ async function put(run, items) {
   for (const i of items) {
     // output.videoSeconds: length of the film this cost bought, so costs compare per second of video.
     const { videoSeconds, ...item } = i;
+    // Never undo the single ranking: an item judged in EXP-342 keeps its score, its ranking and the user's votes.
+    const key = `${run.id}|${run.brief_id || BRIEF.id}|video|${i.model}`;
+    const prev = await store.item(key);
+    if (prev?.scores?.exp342) { item.mean = prev.mean; item.scores = { ...(item.scores || {}), ...prev.scores }; }
     await store.saveItem({ run_id: run.id, brief_id: run.brief_id || BRIEF.id, role: "video", status: "done", created_at: run.created_at, ...item, output: { ...(item.output || {}), videoSeconds: videoSeconds ?? run.videoSeconds }, key: `${run.id}|${run.brief_id || BRIEF.id}|video|${i.model}` });
     total++;
   }

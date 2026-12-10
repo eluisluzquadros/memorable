@@ -20,10 +20,11 @@ const short = (model) => model.split("/").pop();
 const minutesOf = (s) => (Number.isFinite(s) && s > 0 ? (s < 60 ? `${Math.round(s)} s` : `${num(s / 60, 1)} min`) : "—");
 // Video: each candidate is one finished film with a judge score. Costs per second of film (scenes of 11 s, clips of
 // 15 s and Reels of 30 s compare). Profiles wait for one judging on a common scale (EXP-342).
-function VideoLab({ rows, runs }) {
+const VIDEO_RULES = { essencial: "O mais barato por segundo entre os qualificados (metade de cima do ranking)", equilibrado: "O mais barato do top 10 que custe no máximo 60% da Excelência por segundo", excelencia: "O 1º do ranking único com custo de geração (juízes normalizados + torneio)" };
+function VideoLab({ rows, runs, picks }) {
   const ids = new Set(rows.flatMap((r) => r.runs));
   const spent = (runs || []).filter((r) => ids.has(r.id)).reduce((n, r) => n + (Number(r.spent_usd) || 0), 0);
-  const sorted = [...rows].sort((a, b) => (b.mean ?? -1) - (a.mean ?? -1) || (a.perSecond ?? 1e9) - (b.perSecond ?? 1e9));
+  const sorted = [...rows].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || (b.mean ?? -1) - (a.mean ?? -1) || (a.perSecond ?? 1e9) - (b.perSecond ?? 1e9));
   return (
     <>
       <section className="r-panel lab-stats" aria-label="Resumo do benchmark de vídeo">
@@ -34,22 +35,39 @@ function VideoLab({ rows, runs }) {
           <div><small className="label">Escolhidos no voto cego</small><b>{rows.filter((r) => r.voted).length}</b><span>sinal humano, ao lado das notas</span></div>
         </div>
       </section>
-      <section className="r-panel">
-        <small className="label">Perfis de vídeo</small>
-        <h3>Em definição</h3>
-        <p>As notas de vídeo ainda não se comparam entre rodadas: no EXP-332 vieram de juízes que viam folhas de contato (1 a 5) e favoreceram a animação em código; no EXP-337, do juiz Gemini assistindo ao vídeo (0 a 10). Os perfis Essencial, Equilibrado e Excelência saem de um rejulgamento único de todos os filmes finais, com os mesmos juízes e a mesma escala, somado aos votos cegos (EXP-342).</p>
-      </section>
+      {picks ? (
+        <div className="lab-profiles">
+          {PROFILES.map(([id, name]) => {
+            const row = rows.find((r) => r.model === picks[id]);
+            return (
+              <section className="r-panel" key={id}>
+                <small className="label">{name}</small>
+                <h3>{row ? row.model : "—"}</h3>
+                {row && <p>{row.rank}º no ranking · nota {num(row.mean)} · {usd(row.perSecond, 3)}/s (≈ {usd(row.perSecond * 30, 2)} por 30 s)</p>}
+                <p className="field-help">{VIDEO_RULES[id]}</p>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <section className="r-panel">
+          <small className="label">Perfis de vídeo</small>
+          <h3>Em definição</h3>
+          <p>Os perfis saem do ranking único do EXP-342 (mesma rubrica e juízes para todos os filmes, notas normalizadas por juiz e torneio de comparação direta).</p>
+        </section>
+      )}
       <section className="r-panel">
         <h3>Nota × custo</h3>
-        <p className="field-help">Nota dos juízes de 1 a 5 (no EXP-337, a nota do juiz Gemini de 0 a 10 dividida por 2). Custo por segundo de vídeo gerado. O anel marca o escolhido num voto cego.</p>
+        <p className="field-help">Nota única do EXP-342: mesma rubrica de 1 a 5 e os mesmos juízes para todos os filmes, normalizada por juiz (nenhum modelo é julgado pela própria família). A ordem da tabela segue o ranking, que inclui o torneio de comparação direta entre os 10 melhores. O anel marca o escolhido num voto cego.</p>
         <QualityCostChart rows={rows.map((r) => ({ ...r, cost: r.perSecond }))} unit="segundo de vídeo" qualifyLegend={false} pickLegend="Escolhido no voto cego" labelsFor={(r) => (r.voted ? ["voto cego"] : [])} />
         <div className="lab-table-wrap" tabIndex={0} role="region" aria-label="Tabela dos vídeos avaliados">
           <table className="lab-table">
             <caption className="sr-only">Vídeos avaliados</caption>
-            <thead><tr><th scope="col">Modelo</th><th scope="col">Nota</th><th scope="col">Custo por segundo</th><th scope="col">Reels de 30 s</th><th scope="col">Tempo de geração</th><th scope="col">Rodada</th><th scope="col">Voto cego</th></tr></thead>
+            <thead><tr><th scope="col">Posição</th><th scope="col">Modelo</th><th scope="col">Nota</th><th scope="col">Custo por segundo</th><th scope="col">Reels de 30 s</th><th scope="col">Tempo de geração</th><th scope="col">Rodada</th><th scope="col">Voto cego</th></tr></thead>
             <tbody>
               {sorted.map((r) => (
                 <tr key={r.model}>
+                  <td>{r.rank ? `${r.rank}º` : "—"}</td>
                   <th scope="row">{r.model}</th>
                   <td>{num(r.mean)}</td>
                   <td>{usd(r.perSecond, 3)}</td>
@@ -181,7 +199,7 @@ export function ModelLab() {
         </div>
         <p className="field-help">Valores em {current.currency === "BRL" ? "reais" : "dólares"}; os provedores cobram em dólar. {rateNote(current)}.</p>
       </section>
-      {view !== "Geral" && !rows.length && videoRows.length > 0 ? <VideoLab rows={videoRows} runs={data.runs} /> : <>
+      {view !== "Geral" && !rows.length && videoRows.length > 0 ? <VideoLab rows={videoRows} runs={data.runs} picks={scope?.profiles?.video} /> : <>
       <BenchmarkStats stat={stat} delivered={delivered} view={view} />
       {rows.length ? (
         <>

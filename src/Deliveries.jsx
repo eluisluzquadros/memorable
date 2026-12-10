@@ -91,6 +91,7 @@ function BlindTest({ test, files, money }) {
 
 function BenchmarkTable({ table, money }) {
   if (!table.rows.length) return null; // a round with no judge scores shows its blind tests and files only
+  const ranked = table.rows.some((r) => r.rank);
   return (
     <section className="dl-bench" aria-label={table.title}>
       <h3>{table.experiment} · {table.title}</h3>
@@ -98,12 +99,13 @@ function BenchmarkTable({ table, money }) {
       <div className="dl-table-wrap">
         <table>
           <thead>
-            <tr><th scope="col">Modelo</th><th scope="col">Qualidade</th><th scope="col">Tempo de geração</th><th scope="col">Custo por segundo</th></tr>
+            <tr>{ranked && <th scope="col">Posição</th>}<th scope="col">Modelo</th><th scope="col">Qualidade</th><th scope="col">Tempo de geração</th><th scope="col">Custo por segundo</th></tr>
           </thead>
           <tbody>
             {table.rows.map((r) => (
               <tr key={r.model} className={r.winner ? "is-winner" : undefined}>
-                <th scope="row">{r.model}{r.note && <small>{r.note}</small>}</th>
+                {ranked && <td>{r.rank ? `${r.rank}º` : "—"}</td>}
+                <th scope="row">{r.model}{(r.note || r.votes) && <small>{[r.votes, r.note].filter(Boolean).join(" · ")}</small>}</th>
                 <td>{r.quality}</td>
                 <td>{minutes(r.seconds)}</td>
                 <td>{r.perSecond != null ? <>{money(r.perSecond)}/s<small>{money(r.costUsd)} por {r.videoSeconds} s{r.videoSeconds !== 30 ? ` · ≈ ${money(r.perSecond * 30)} por 30 s` : ""}</small></> : r.costUsd != null ? money(r.costUsd) : "—"}{r.credits != null && <small>{r.credits} créditos</small>}</td>

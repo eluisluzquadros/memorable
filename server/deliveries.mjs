@@ -83,6 +83,8 @@ export function benchmarkTable(run, items) {
   const rows = items.filter((i) => i.status === "done" && !["juiz", "plano"].includes(i.role) && (i.role !== "video" || Number.isFinite(i.mean))).map((i) => ({
     model: i.model,
     provider: i.provider,
+    rank: i.scores?.exp342?.posicao ?? null,
+    votes: [i.scores?.usuario?.voto_cego, i.scores?.usuario?.voto_cego_342].filter(Boolean).join(" · ") || null,
     quality: quality(i),
     winner: winner(i),
     seconds: Number.isFinite(i.seconds) ? i.seconds : null,
@@ -92,7 +94,8 @@ export function benchmarkTable(run, items) {
     credits: Number.isFinite(i.credits) ? i.credits : null,
     note: [i.checks?.defeitos, i.checks?.notes, i.output?.notes].filter(Boolean).join(" · ") || null,
   }));
-  rows.sort((a, b) => Number(b.winner) - Number(a.winner) || (a.costUsd ?? 1e9) - (b.costUsd ?? 1e9));
+  // With the single ranking (EXP-342) the table follows it; otherwise the blind-vote winner first, then cost.
+  rows.sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || Number(b.winner) - Number(a.winner) || (a.costUsd ?? 1e9) - (b.costUsd ?? 1e9));
   return { id: run.id, experiment: run.experiment, title: run.title, decision: run.config?.decision || null, method: run.config?.method || null, notes: run.notes || null, spentUsd: run.spent_usd, at: run.created_at, rows };
 }
 
@@ -111,6 +114,8 @@ export async function deliveriesView({ store, lab, storage }, userId, workspace)
       runs.push(run); items.push(...list);
       tables.push(benchmarkTable(run, list));
     }
+    // A "ranking" delivery shows one table across its rounds, in the order of the single ranking.
+    if (d.kind === "ranking" && runs.length) tables.splice(0, tables.length, { ...benchmarkTable({ id: "ranking", experiment: d.experiment, title: "Ranking único de todos os filmes", config: {} }, items), method: "mesma rubrica de 1 a 5 e os mesmos juízes para todos (Gemini assistindo ao vídeo; Claude Sonnet e GPT Sol nas folhas de contato), nota normalizada por juiz, nenhum modelo julgado pela própria família; torneio de comparação direta entre os 10 melhores, nas duas ordens (só conta a vitória que se repete); desempate por defeitos e legibilidade, checagem automática e custo por segundo" });
     // Quality × cost points of the video candidates in these rounds (same aggregation as the lab panel).
     const chart = runs.length ? labSummary(items, runs.map((r) => ({ ...r, config: { ...r.config, summary: true } }))).models
       .filter((m) => m.task === "video").map(({ model, mean, perSecond, p50, voted, runs: rs }) => ({ model, mean, cost: perSecond, p50, voted, note: rs.join(", ") })) : [];

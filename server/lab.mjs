@@ -128,6 +128,8 @@ function summarize(items, runs, floor = FLOOR) {
       voted: list.some((i) => /preferido|1º/.test(i.scores?.usuario?.voto_cego || "")),
       last: list.reduce((d, i) => (i.created_at > d ? i.created_at : d), ""),
       // Video: cost per second of film, so an 11 s scene, a 15 s clip and a 30 s Reels compare.
+      // Video: position in the single ranking of EXP-342 (judges normalised per judge + head-to-head tournament).
+      rank: ((r) => (r.length ? Math.min(...r) : null))(done.map((i) => i.scores?.exp342?.posicao).filter(Number.isFinite)),
       perSecond: avg(done.map((i) => { const s = i.output?.videoSeconds ?? i.output?.seconds; return Number.isFinite(i.cost_usd) && s > 0 ? i.cost_usd / s : NaN; }).filter(Number.isFinite)),
     };
     row.failureRate = list.length ? (list.length - done.length) / list.length : 0;
@@ -148,11 +150,25 @@ function summarize(items, runs, floor = FLOOR) {
       : `A checagem automática reprovou ${failedChecks} de ${done.length} textos (fonte, citação literal ou ligação com a marca). O piso exige ${Math.round(floor.checks * 100)}% aprovados.`;
     return row;
   }).filter((m) => m.task !== "video" || m.judged > 0); // a film nobody scored is not in the ranking
+  // Video with the EXP-342 ranking: qualified = top half of the ranking (the score scale of a single film is not a sample).
+  const ranked = models.filter((m) => m.task === "video" && Number.isFinite(m.rank));
+  for (const m of ranked) { m.qualified = m.rank <= Math.ceil(ranked.length / 2); m.why = m.qualified ? "" : `${m.rank}º no ranking único (EXP-342): fora da metade de cima.`; }
   const tasks = [...new Set(models.map((m) => m.task))];
   const profiles = Object.fromEntries(tasks.map((task) => {
     // Video profiles wait for one judging on a common scale (EXP-342): the scores today come from different judges
     // per round (contact sheets 1–5 in EXP-332, Gemini 0–10 in EXP-337) and do not compare.
-    if (task === "video") return [task, null];
+    // Video profiles come from the EXP-342 ranking: Excelência = 1st with a generation cost; Equilibrado = see below;
+    // Essencial = cheapest per second among the qualified (top half). Without the ranking there is no video profile.
+    if (task === "video") {
+      const list = models.filter((m) => m.task === "video" && Number.isFinite(m.rank) && m.perSecond > 0);
+      if (!list.length) return [task, null];
+      const cheap = (xs) => [...xs].sort((a, b) => a.perSecond - b.perSecond || a.rank - b.rank)[0];
+      const first = [...list].sort((a, b) => a.rank - b.rank)[0];
+      // Equilibrado (ajuste aprovado em 2026-12-09): o mais barato do top 10 que custe no máximo 60% da Excelência por
+      // segundo; sem isso, a Excelência. Na camada, quase todo o custo é a filmagem: trocar só o redator não é economia.
+      const balanced = cheap(list.filter((m) => m.rank <= 10 && m.perSecond <= 0.6 * first.perSecond)) || first;
+      return [task, { excelencia: first.model, equilibrado: balanced.model, essencial: (cheap(list.filter((m) => m.qualified)) || first).model }];
+    }
     // Video: a film with no generation cost (reused take, written in the session) is not an option to buy.
     const ok = models.filter((m) => m.task === task && m.qualified && Number.isFinite(m.cost) && (task !== "video" || m.cost > 0));
     if (!ok.length) return [task, null];
