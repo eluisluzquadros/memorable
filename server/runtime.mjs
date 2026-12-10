@@ -24,6 +24,7 @@ import { createLabStore, labView, generationSetups, billCheck } from './lab.mjs'
 import { createFx } from './fx.mjs';
 import { createDeliveryStore, createStorage, deliveriesView } from './deliveries.mjs';
 import { mediaCatalog, resolvedMedia } from '../src/media-catalog.mjs';
+import { createStudioStore, createStudio, STUDIO_BUCKET } from './studio.mjs';
 import { createPlatform, toCredits } from './platform.mjs';
 import { writerFor } from '../src/model-roles.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -85,6 +86,13 @@ const fx = createFx();
 const deliveries = createDeliveryStore(path.join(dataDir, 'deliveries.sqlite'));
 const storage = createStorage();
 const acervo = createStorage({ bucket: 'acervo' });
+// Estúdio de Reels: as chaves da plataforma pagam; o custo entra nos créditos da conta (observability).
+const studioStore = createStudioStore(path.join(dataDir, 'studio.sqlite'));
+const studioModel = (name, owner, workspace) => {
+  let chosen = serverModelName();
+  try { chosen = allowedServerModel(name); } catch { /* fora do catálogo: o padrão do serviço */ }
+  return observability.instrument(serverModel(chosen), { owner, route: '/api/estudio', provider: 'server', runTag: 'estudio', workspace });
+};
 // Images sent as brand material are read by a model that sees pictures (MEMORABLE_MODEL_VISION, else the server default).
 function visionModel(owner, route) {
   let name = serverModelName();
@@ -132,6 +140,7 @@ async function catalogWithPrices() {
 // .runtime/service.sqlite locally). The old monitoring.json is imported once.
 const serviceState = openDb(path.join(dataDir, "service.sqlite"), "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS service_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);");
 const platform = createPlatform(serviceState);
+const studio = createStudio({ store: studioStore, storage: createStorage({ bucket: STUDIO_BUCKET }), platform, observability, model: studioModel });
 const isKnownModel = (id) => LLM_CATALOG.some((m) => m.id === id);
 const legacyMonitoring = path.join(dataDir, "monitoring.json");
 let db = { schedules: {}, sources: [], runs: [] };
@@ -216,7 +225,7 @@ async function run(workspace, sources,ownerId=null) {
 }
 // Routes that can take longer than a proxy waits. Asked with the X-Memoravel-Async header, they answer
 // 202 with a task id at once and run the same handler in the background.
-const ASYNC_ROUTES = new Set(['/api/squad', '/api/production', '/api/council', '/api/refine', '/api/brand-dna', '/api/group-coherence', '/api/video-scripts/generate', '/api/radar/analyse', '/api/ingest/url', '/api/ingest/file', '/api/ingest/channel', '/api/ingest/channel/import', '/api/monitor']);
+const ASYNC_ROUTES = new Set(['/api/estudio/etapa', '/api/squad', '/api/production', '/api/council', '/api/refine', '/api/brand-dna', '/api/group-coherence', '/api/video-scripts/generate', '/api/radar/analyse', '/api/ingest/url', '/api/ingest/file', '/api/ingest/channel', '/api/ingest/channel/import', '/api/monitor']);
 const tasks = createTasks();
 const originRefused = (req) => (req.headers.origin && !ALLOWED_ORIGINS.includes(req.headers.origin)) || req.headers['sec-fetch-site'] === 'cross-site';
 async function readRaw(req, limit) {
@@ -390,6 +399,30 @@ async function handle(req, res) {
     }
     // Public: the dollar-to-real rate the screens use to show costs in reais.
     if (req.method === 'GET' && url.pathname === '/api/fx') return send(res, 200, await fx());
+    // Estúdio de Reels: o trabalho de uma peça, criar e executar etapas (as pagas checam os créditos do plano).
+    if (url.pathname === '/api/estudio' || url.pathname.startsWith('/api/estudio/')) {
+      const user = await accounts.lookup(req);
+      if (!user) return send(res, 401, { error: 'Entre na sua conta.' });
+      if (req.method === 'GET' && url.pathname === '/api/estudio') return send(res, 200, { job: await studio.forPiece(user, url.searchParams.get('piece') || '') });
+      if (req.method !== 'POST') return send(res, 404, { error: 'Rota não encontrada.' });
+      const input = await read(req);
+      requestContext.enterWith({ workspace: input.workspace || null });
+      if (url.pathname === '/api/estudio/criar') {
+        if (!(await accounts.workspaceActive(user.id, input.workspace || ''))) return send(res, 404, { error: 'Marca não encontrada.' });
+        return send(res, 200, { job: await studio.create(user, input) });
+      }
+      if (url.pathname === '/api/estudio/etapa') {
+        const PAID = new Set(['narracao', 'imagens', 'video', 'camada']);
+        if (PAID.has(input.etapa) && !input.confirmOverBudget) {
+          const usage = await planUsage(user);
+          if (usage.allowance && usage.used >= usage.allowance) return send(res, 402, { error: `Você já usou ${usage.used.toLocaleString('pt-BR')} dos ${usage.allowance.toLocaleString('pt-BR')} créditos do plano neste mês.`, code: 'budget' });
+        }
+        const run = { narracao: () => studio.narrate(user, input.id), imagens: () => studio.images(user, input.id, { shot: input.shot }), aprovar: () => studio.approve(user, input.id, { shot: input.shot, approved: input.approved !== false }), video: () => studio.video(user, input.id), atualizar: () => studio.refreshVideo(user, input.id), camada: () => studio.layer(user, input.id), render: () => studio.queueRender(user, input.id) }[input.etapa];
+        if (!run) return send(res, 400, { error: 'Etapa desconhecida.' });
+        return send(res, 200, { job: await run() });
+      }
+      return send(res, 404, { error: 'Rota não encontrada.' });
+    }
     // Imagem de uma fonte do acervo: só a conta dona (o caminho começa pelo id dela), por link assinado de 10 min.
     if (req.method === 'GET' && url.pathname === '/api/sources/image') {
       const user = await accounts.lookup(req);

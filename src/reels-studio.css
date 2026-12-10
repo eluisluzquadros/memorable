@@ -1,0 +1,25 @@
+.rs-panel { display: grid; gap: 14px; margin-top: 16px; }
+.rs-head { display: flex; gap: 12px; align-items: flex-start; }
+.rs-head h3 { margin: 0 0 4px; }
+.rs-estimate { margin: 0; font-weight: 600; }
+.rs-estimate small { display: block; font-weight: 400; color: var(--fg-muted, #5f5a50); margin-top: 2px; }
+.rs-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.rs-step { border: 1px solid var(--line, rgba(0,0,0,.1)); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; }
+.rs-step-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }
+.rs-step-head small { color: var(--fg-muted, #5f5a50); }
+.rs-status { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--soft, rgba(0,0,0,.06)); }
+.rs-step.is-pronto .rs-status { background: color-mix(in srgb, var(--ok, #2e7d32) 18%, transparent); }
+.rs-step.is-erro .rs-status { background: color-mix(in srgb, #c62828 18%, transparent); }
+.rs-step.is-aguardando-aprovacao .rs-status { background: color-mix(in srgb, var(--action, #e8590c) 18%, transparent); }
+.rs-step .button { justify-self: start; }
+.rs-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.rs-error { color: #c62828; margin: 0; font-size: 13px; }
+.rs-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.rs-shots figure { margin: 0; border: 2px solid var(--line, rgba(0,0,0,.1)); border-radius: 10px; overflow: hidden; }
+.rs-shots figure.is-approved { border-color: var(--ok, #2e7d32); }
+.rs-shots img, .rs-empty { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; background: var(--soft, rgba(0,0,0,.06)); }
+.rs-empty { display: grid; place-items: center; font-size: 12px; color: var(--fg-muted, #5f5a50); }
+.rs-shots figcaption { display: grid; gap: 4px; padding: 6px 8px; font-size: 12px; }
+.rs-clips { margin: 0; padding-left: 18px; font-size: 13px; }
+.rs-final { width: 100%; max-width: 320px; aspect-ratio: 9 / 16; background: #000; border-radius: 10px; }
+.rs-panel audio { width: 100%; max-width: 420px; }

@@ -56,6 +56,13 @@ export function createStorage({ url = process.env.SUPABASE_URL, key = process.en
       } catch { /* one more try: a dropped connection should not leave the page without media */ }
       return {};
     },
+    // The bytes of a private object (the local render downloads what the studio produced).
+    async download(path) {
+      if (!ready) throw new Error("Storage do Supabase não configurado.");
+      const r = await fetcher(`${base}/storage/v1/object/${bucket}/${objectPath(path)}`, { headers: headers(), signal: AbortSignal.timeout(300000) });
+      if (!r.ok) throw new Error(`Falha ao baixar ${path}: HTTP ${r.status}`);
+      return Buffer.from(await r.arrayBuffer());
+    },
     async upload(path, body, contentType) {
       if (!ready) throw new Error("Storage do Supabase não configurado.");
       const r = await fetcher(`${base}/storage/v1/object/${bucket}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": contentType, "x-upsert": "true", "cache-control": "3600" }, body });

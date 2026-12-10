@@ -24,6 +24,10 @@ const ROLES = [
   [/Revise o lote pela perspectiva/i, "Comitê de roteiro"],
   [/estrategista editorial/i, "Radar"],
   [/juiz|avaliador cego/i, "Juiz cego"],
+  [/^Estúdio de Reels · narração/, "Estúdio · narração"],
+  [/^Estúdio de Reels · imagem/, "Estúdio · imagem"],
+  [/^Estúdio de Reels · vídeo/, "Estúdio · vídeo"],
+  [/motion designer\. O vídeo já está filmado/, "Estúdio · camada"],
 ];
 export const roleOf = (system) => ROLES.find(([pattern]) => pattern.test(system))?.[1] || "Outro";
 

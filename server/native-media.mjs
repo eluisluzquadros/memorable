@@ -11,10 +11,10 @@ const HIGGSFIELD_MODELS = {
 // reference; text-only verified on 2026-12-09): resolution in the model id; 9:16; no generated audio (the
 // narration and the score are made apart). HappyWan takes 2–45 s, Seedance 4–30 s per generation.
 const HIGGSFIELD_CLIPS = {
-  'happy-wan-720p': { path: '/alibaba/happy-wan/text-to-video', resolution: '720p', min: 2, max: 45 },
-  'happy-wan-480p': { path: '/alibaba/happy-wan/text-to-video', resolution: '480p', min: 2, max: 45 },
-  'seedance-2.5-480p': { path: '/bytedance/seedance-2.5/text-to-video', resolution: '480p', min: 4, max: 30 },
-  'seedance-2.5-720p': { path: '/bytedance/seedance-2.5/text-to-video', resolution: '720p', min: 4, max: 30 },
+  'happy-wan-720p': { path: '/alibaba/happy-wan/text-to-video', refPath: '/alibaba/happy-wan/reference-to-video', resolution: '720p', min: 2, max: 45 },
+  'happy-wan-480p': { path: '/alibaba/happy-wan/text-to-video', refPath: '/alibaba/happy-wan/reference-to-video', resolution: '480p', min: 2, max: 45 },
+  'seedance-2.5-480p': { path: '/bytedance/seedance-2.5/text-to-video', refPath: '/bytedance/seedance-2.5/reference-to-video', resolution: '480p', min: 4, max: 30 },
+  'seedance-2.5-720p': { path: '/bytedance/seedance-2.5/text-to-video', refPath: '/bytedance/seedance-2.5/reference-to-video', resolution: '720p', min: 4, max: 30 },
 };
 export const nativeCapabilities = {
   openai: { image: 'gpt-image-2', video: 'sora-2', videoSunset: '2026-09-24', note: 'A API Sora será encerrada em 24/09/2026. Prefira Higgsfield ou Gemini para novos fluxos de vídeo.' },
@@ -83,15 +83,25 @@ async function publicDownload(url, fetchImpl) {
   const mime = (response.headers.get('content-type') || '').split(';')[0];
   return asset(data.toString('base64'), mime === 'image/jpg' ? 'image/jpeg' : mime);
 }
-async function higgsfieldGenerate({ kind, prompt, model, aspectRatio, seconds, idempotencyKey }, key, fetchImpl) {
+// An image the model should follow (the shot's approved frame): uploaded to Higgsfield, which returns a public URL.
+export async function higgsfieldUploadImage(bytes, contentType, key, { fetchImpl = fetch } = {}) {
+  if (!/^image\/(png|jpeg|webp)$/.test(contentType)) throw new Error('Imagem de referência inválida.');
+  const slot = await higgsfieldJson('/files/generate-upload-url', key, { content_type: contentType }, fetchImpl, crypto.randomUUID());
+  if (!slot?.upload_url || !/^https:\/\//.test(slot.public_url || '')) throw new Error('A API Higgsfield não devolveu o endereço de envio.');
+  const put = await fetchImpl(slot.upload_url, { method: 'PUT', headers: slot.upload_headers || { 'Content-Type': contentType }, body: bytes, signal: AbortSignal.timeout(120000) });
+  if (!put.ok) throw new Error(`Higgsfield: envio da imagem recusado (HTTP ${put.status}).`);
+  return slot.public_url;
+}
+async function higgsfieldGenerate({ kind, prompt, model, aspectRatio, seconds, idempotencyKey, imageUrls }, key, fetchImpl) {
   const clip = kind === 'video' ? HIGGSFIELD_CLIPS[model] : null;
-  const path = clip?.path || HIGGSFIELD_MODELS[kind][model];
+  const refs = Array.isArray(imageUrls) ? imageUrls.filter((u) => /^https:\/\//.test(u)).slice(0, 10) : [];
+  const path = (clip && refs.length ? clip.refPath : clip?.path) || HIGGSFIELD_MODELS[kind][model];
   if (!path) throw new Error(`Modelos disponíveis: ${[...Object.keys(HIGGSFIELD_MODELS[kind]), ...(kind === 'video' ? Object.keys(HIGGSFIELD_CLIPS) : [])].join(', ')}.`);
   const duration = Number(seconds ?? 5);
   if (clip && !(Number.isInteger(duration) && duration >= clip.min && duration <= clip.max)) throw new Error(`O ${model} aceita de ${clip.min} a ${clip.max} segundos por geração.`);
   if (kind === 'video' && !clip && ![5, 10].includes(duration)) throw new Error('Os vídeos da API Higgsfield aceitam 5 ou 10 segundos.');
   const body = kind === 'image' ? { prompt, aspect_ratio: aspectRatio, resolution: '2K', num_images: 1 }
-    : clip ? { prompt, duration, aspect_ratio: aspectRatio, resolution: clip.resolution, generate_audio: false }
+    : clip ? { prompt, duration, aspect_ratio: aspectRatio, resolution: clip.resolution, generate_audio: false, ...(refs.length ? { image_urls: refs } : {}) }
     : { prompt, duration };
   const response = await higgsfieldJson(path, key, body, fetchImpl, idempotencyKey || crypto.randomUUID());
   if (!/^[0-9a-f-]{36}$/i.test(response.request_id || '')) throw new Error('A API Higgsfield não retornou o identificador da solicitação.');
@@ -107,12 +117,12 @@ async function higgsfieldPoll(job, key, fetchImpl) {
   if (!urls.filter(Boolean).length) return { ...base, status: 'failed', error: 'O provedor não retornou o arquivo gerado.' };
   return { ...base, status: 'completed', assets: [await publicDownload(urls[0], fetchImpl)] };
 }
-export async function nativeGenerate({ provider, kind, prompt, model, aspectRatio = '16:9', seconds }, key, { fetchImpl = fetch, now = new Date() } = {}) {
+export async function nativeGenerate({ provider, kind, prompt, model, aspectRatio = '16:9', seconds, imageUrls }, key, { fetchImpl = fetch, now = new Date() } = {}) {
   check(provider, kind, key);
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 32000) throw new Error('Informe um prompt de até 32 mil caracteres.');
   if (!['16:9', '9:16', '1:1'].includes(aspectRatio) || (kind === 'video' && aspectRatio === '1:1')) throw new Error('Proporção não suportada para esta mídia.');
   model = modelId(model || nativeCapabilities[provider][kind]);
-  if (provider === 'higgsfield-api') return higgsfieldGenerate({ kind, prompt, model, aspectRatio, seconds, idempotencyKey: arguments[0].idempotencyKey }, key, fetchImpl);
+  if (provider === 'higgsfield-api') return higgsfieldGenerate({ kind, prompt, model, aspectRatio, seconds, imageUrls, idempotencyKey: arguments[0].idempotencyKey }, key, fetchImpl);
   const base = { provider, kind, model, assets: [] };
   if (provider === 'openai' && kind === 'image') {
     const response = await json(`${OPENAI}/images/generations`, provider, key, { model, prompt, n: 1, size: aspectRatio === '1:1' ? '1024x1024' : aspectRatio === '16:9' ? '1536x1024' : '1024x1536' }, fetchImpl);

@@ -60,6 +60,8 @@ import {
 } from "lucide-react";
 import { Portfolio } from "./Portfolio";
 import { Deliveries } from "./Deliveries";
+import { ReelsStudio } from "./ReelsStudio";
+import { VIDEO_FORMATS } from "./production.mjs";
 import Landing, { Brand } from "./Landing";
 const LandingMotion = React.lazy(() => import("./LandingMotion"));
 import {
@@ -2526,6 +2528,7 @@ function PieceDetail({
           <DeletePiece piece={piece} state={state} setState={setState} notify={notify} onDone={onClose} />
         )}
         {!editing && <PublicationControls piece={piece} />}
+        {!editing && VIDEO_FORMATS.includes(piece.format) && <ReelsStudio piece={piece} />}
         {!editing && <details className="piece-media"><summary>Mídia</summary><p>O rascunho contém texto e direção de produção. Imagens e vídeos são gerados aqui, usando créditos do provedor. Áudio deve ser gravado a partir do roteiro; síntese de voz ainda não está integrada.</p><MediaStudio initialPrompt={piece.delivery?.visual||piece.body} /></details>}
         {issues.length > 0 && !editing && (
           <div className="validation-warning">
