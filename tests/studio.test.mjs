@@ -94,3 +94,17 @@ test("sem a cena do diretor de fotografia, a direção perde o que é grafismo e
   assert.ok(sceneFallback(direction).length > 10); // nada sobrou: fundo neutro filmável
   assert.equal(sceneFallback("Corredor de pastas, câmera avançando. Luz de fim de tarde."), "Corredor de pastas, câmera avançando. Luz de fim de tarde.");
 });
+
+test("custos do estúdio caem nos papéis certos e o registro termina antes de fechar o banco", async () => {
+  const { roleOf, createObservability } = await import("../server/observability.mjs");
+  const { REVIEW_SYSTEM, LAYER_FIX_SYSTEM } = await import("../server/studio.mjs");
+  assert.equal(roleOf(REVIEW_SYSTEM), "Estúdio · revisão"); // fala em problemas e revisão, mas não vira "Juiz cego"
+  assert.equal(roleOf(LAYER_FIX_SYSTEM), "Estúdio · camada");
+  const obs = createObservability(fs.mkdtempSync(path.join(os.tmpdir(), "obs-estudio-")));
+  const call = obs.instrument(Object.assign(async (s, d, observe) => { observe({ cost: 0.01 }); return {}; }, { modelName: "google/gemini-3.8-flash" }), { owner: "u1", route: "/api/estudio", workspace: "w" });
+  await call(REVIEW_SYSTEM, {}); await call(LAYER_FIX_SYSTEM, {});
+  await obs.flush();
+  const spent = await obs.spend("u1", "1970-01-01");
+  assert.equal(spent.calls, 2);
+  assert.ok(Math.abs(spent.total - 0.02) < 1e-9);
+});

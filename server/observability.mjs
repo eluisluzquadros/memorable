@@ -51,6 +51,25 @@ export function createObservability(dir, { context = () => null } = {}) {
   // Installs created before the brand column get it on first start (Postgres has it from a migration).
   if (db.dialect === "sqlite") db.run("ALTER TABLE llm_calls ADD COLUMN workspace TEXT").catch(() => {});
 
+  // The cost record is what bills the account's credits, so a dropped connection is retried (3 tries, 2 s and 6 s
+  // apart) without blocking the call it measures. The id is fixed before the first try: when an insert committed but
+  // its answer was lost, the retry hits the same id and does nothing. flush() lets a script wait before closing the pool.
+  const pending = new Set();
+  const INSERT = "INSERT INTO llm_calls (id, at, owner, route, role, provider, model, ms, input_tokens, output_tokens, cost, cost_source, ok, error, run_tag, workspace) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING";
+  function save(values, { tries = 3, wait = (n) => 2000 * (2 * n - 1) } = {}) {
+    const job = (async () => {
+      for (let n = 1; ; n++) {
+        try { await db.run(INSERT, ...values); return; }
+        catch (e) {
+          if (n >= tries) { console.error(`Registro de custo falhou depois de ${n} tentativas:`, e.message); return; }
+          await new Promise((ok) => setTimeout(ok, wait(n)));
+        }
+      }
+    })();
+    pending.add(job); job.finally(() => pending.delete(job));
+    return job;
+  }
+
   // Wraps a model function (system, data, observe) => object; the third argument receives usage.
   function instrument(model, { owner = null, route = "", provider = "server", runTag = null, workspace = undefined } = {}) {
     const name = model.modelName || "desconhecido";
@@ -62,9 +81,9 @@ export function createObservability(dir, { context = () => null } = {}) {
       const record = (ok, error) => {
         const priced = usage.cost ?? estimateCost(catalogModel(name), usage.inputTokens, usage.outputTokens);
         // Recording never blocks or breaks the call it measures.
-        db.run("INSERT INTO llm_calls (id, at, owner, route, role, provider, model, ms, input_tokens, output_tokens, cost, cost_source, ok, error, run_tag, workspace) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", randomUUID(), new Date().toISOString(), owner, route, roleOf(system), provider, name, Math.round(performance.now() - started),
+        save([randomUUID(), new Date().toISOString(), owner, route, roleOf(system), provider, name, Math.round(performance.now() - started),
           usage.inputTokens ?? null, usage.outputTokens ?? null, priced ?? null, usage.cost != null ? "provider" : priced != null ? "estimate" : null,
-          ok ? 1 : 0, error ? String(error).slice(0, 300) : null, runTag, brand).catch((e) => console.error("Registro de custo falhou:", e.message));
+          ok ? 1 : 0, error ? String(error).slice(0, 300) : null, runTag, brand]);
       };
       try {
         const result = await model(system, data, (u) => { usage = { ...usage, ...u }; observe?.(u); });
@@ -160,5 +179,5 @@ export function createObservability(dir, { context = () => null } = {}) {
     }
     return { since, total, byOrigin, byOwner, byModel, byDay };
   }
-  return { instrument, summary, spend, generations, recorded, ledger, close: () => db.close() };
+  return { instrument, summary, spend, generations, recorded, ledger, flush: () => Promise.all([...pending]), close: () => db.close() };
 }

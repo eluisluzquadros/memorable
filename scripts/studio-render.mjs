@@ -191,4 +191,5 @@ for (const job of jobs) {
     console.error(`${job.id}: ${e.message}`);
   }
 }
+await observability.flush(); // o registro de custo termina (com novas tentativas) antes de fechar o banco
 await closePool();
