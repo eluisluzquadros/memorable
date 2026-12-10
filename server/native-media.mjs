@@ -7,10 +7,18 @@ const HIGGSFIELD_MODELS = {
   image: { 'soul-standard': '/higgsfield-ai/soul/standard' },
   video: { 'kling-2.5-turbo-pro': '/kling-video/v2.5-turbo/pro/text-to-video', 'hailuo-2.3': '/minimax/hailuo-2.3/standard/text-to-video' },
 };
+// Benchmark winners (EXP-337/342), same API and key: resolution in the model id; 9:16; no generated audio (the
+// narration and the score are made apart). HappyWan takes 2–45 s, Seedance 4–30 s per generation.
+const HIGGSFIELD_CLIPS = {
+  'happy-wan-720p': { path: '/alibaba/happy-wan/reference-to-video', resolution: '720p', min: 2, max: 45 },
+  'happy-wan-480p': { path: '/alibaba/happy-wan/reference-to-video', resolution: '480p', min: 2, max: 45 },
+  'seedance-2.5-480p': { path: '/bytedance/seedance-2.5/reference-to-video', resolution: '480p', min: 4, max: 30 },
+  'seedance-2.5-720p': { path: '/bytedance/seedance-2.5/reference-to-video', resolution: '720p', min: 4, max: 30 },
+};
 export const nativeCapabilities = {
   openai: { image: 'gpt-image-2', video: 'sora-2', videoSunset: '2026-09-24', note: 'A API Sora será encerrada em 24/09/2026. Prefira Higgsfield ou Gemini para novos fluxos de vídeo.' },
   gemini: { image: 'gemini-3.1-flash-image', video: 'veo-3.1-generate-preview' },
-  'higgsfield-api': { image: 'soul-standard', video: 'kling-2.5-turbo-pro' },
+  'higgsfield-api': { image: 'soul-standard', video: 'happy-wan-720p' },
 };
 function check(provider, kind, key) {
   if (!nativeCapabilities[provider] || !['image', 'video'].includes(kind)) throw new Error('Provedor ou tipo de mídia inválido.');
@@ -75,10 +83,15 @@ async function publicDownload(url, fetchImpl) {
   return asset(data.toString('base64'), mime === 'image/jpg' ? 'image/jpeg' : mime);
 }
 async function higgsfieldGenerate({ kind, prompt, model, aspectRatio, seconds, idempotencyKey }, key, fetchImpl) {
-  const path = HIGGSFIELD_MODELS[kind][model];
-  if (!path) throw new Error(`Modelos disponíveis: ${Object.keys(HIGGSFIELD_MODELS[kind]).join(', ')}.`);
-  if (kind === 'video' && ![5, 10].includes(Number(seconds ?? 5))) throw new Error('Os vídeos da API Higgsfield aceitam 5 ou 10 segundos.');
-  const body = kind === 'image' ? { prompt, aspect_ratio: aspectRatio, resolution: '2K', num_images: 1 } : { prompt, duration: Number(seconds ?? 5) };
+  const clip = kind === 'video' ? HIGGSFIELD_CLIPS[model] : null;
+  const path = clip?.path || HIGGSFIELD_MODELS[kind][model];
+  if (!path) throw new Error(`Modelos disponíveis: ${[...Object.keys(HIGGSFIELD_MODELS[kind]), ...(kind === 'video' ? Object.keys(HIGGSFIELD_CLIPS) : [])].join(', ')}.`);
+  const duration = Number(seconds ?? 5);
+  if (clip && !(Number.isInteger(duration) && duration >= clip.min && duration <= clip.max)) throw new Error(`O ${model} aceita de ${clip.min} a ${clip.max} segundos por geração.`);
+  if (kind === 'video' && !clip && ![5, 10].includes(duration)) throw new Error('Os vídeos da API Higgsfield aceitam 5 ou 10 segundos.');
+  const body = kind === 'image' ? { prompt, aspect_ratio: aspectRatio, resolution: '2K', num_images: 1 }
+    : clip ? { prompt, duration, aspect_ratio: aspectRatio, resolution: clip.resolution, generate_audio: false }
+    : { prompt, duration };
   const response = await higgsfieldJson(path, key, body, fetchImpl, idempotencyKey || crypto.randomUUID());
   if (!/^[0-9a-f-]{36}$/i.test(response.request_id || '')) throw new Error('A API Higgsfield não retornou o identificador da solicitação.');
   return { provider: 'higgsfield-api', kind, model, assets: [], status: 'pending', remoteId: response.request_id };

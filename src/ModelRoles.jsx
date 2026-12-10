@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useState } from "react";
 import { AppContext } from "./context";
 import { profileWriters } from "./model-roles.mjs";
+import { profileToMedia } from "./media-catalog.mjs";
 import { formatMoney } from "./currency.mjs";
 import { useCurrency } from "./CurrencyControls";
 
@@ -60,6 +61,20 @@ export function ModelRoles() {
     const next = { ...(roles.writerByFormat || {}) };
     if (model) next[format] = model; else delete next[format];
     setWriters(next, `Redator de ${format} atualizado. Vale para as próximas gerações.`);
+  };
+  // Imagem e vídeo: a rota de cada função e os perfis de vídeo medidos no laboratório (EXP-342).
+  const media = roles.media || {};
+  const mediaCat = catalog?.media;
+  const routeOf = (id) => mediaCat?.routes.find((r) => r.id === id);
+  const currentMedia = (role) => media[role] || mediaCat?.defaults?.[role];
+  const videoLab = lab?.byFormat?.["Vídeo curto (Reels)"];
+  const videoPicks = videoLab?.profiles?.video;
+  const setMedia = (next, message) => save({ ...roles, media: { ...media, ...next } }, message);
+  const routePrice = (r) => (r.usd == null ? "custo não medido" : r.per === "segundo" ? (r.usd === 0 ? "sem custo de geração" : `${formatMoney(r.usd, 3)}/s · ≈ ${formatMoney(r.usd * 30, 2)} por 30 s`) : `${formatMoney(r.usd, 3)} por imagem`);
+  const applyVideoProfile = (id, name) => {
+    const next = profileToMedia(videoPicks?.[id] || "");
+    if (!next.video) return notify(`O perfil ${name} não corresponde a uma rota de vídeo do catálogo.`, true);
+    setMedia(next, `Perfil ${name} aplicado a vídeo: ${routeOf(next.video)?.label}${next.layer ? ` com a camada de ${short(next.layer)}` : ""}.`);
   };
   const applyProfile = (id, name) => {
     const next = profileWriters(lab.byFormat, id, inCatalog);
@@ -127,6 +142,41 @@ export function ModelRoles() {
               );
             })}
           </ul>
+        </div>
+      )}
+      {mediaCat && (
+        <div className="mr-profiles mr-media">
+          <h3>Imagem e vídeo</h3>
+          <p className="field-help">Do Laboratório (EXP-328 a EXP-343): texto, marca e legendas são sempre escritos em código pela camada; o modelo de vídeo só faz os planos filmados. A escolha vale para todas as contas e é o ponto de partida do painel Mídia.</p>
+          {videoPicks && (
+            <div className="mr-apply">
+              {PROFILES.map(([id, name]) => {
+                const m = profileToMedia(videoPicks[id] || "");
+                return <button key={id} type="button" className="button secondary" disabled={!admin || !m.video} onClick={() => applyVideoProfile(id, name)} title={videoPicks[id]}>Vídeo {name}: {routeOf(m.video)?.label || "—"}{m.layer ? ` + ${short(m.layer)}` : ""}</button>;
+              })}
+            </div>
+          )}
+          <div className="mr-grid">
+            {mediaCat.roles.filter(([role]) => role !== "layer").map(([role, label, help]) => (
+              <label key={role}>
+                {label}
+                <select value={media[role] || ""} disabled={!admin} onChange={(e) => setMedia({ [role]: e.target.value || undefined }, `${label}: ${routeOf(e.target.value)?.label || "padrão do serviço"}. Vale para as próximas gerações.`)}>
+                  <option value="">Padrão · {routeOf(mediaCat.defaults[role])?.label}</option>
+                  {mediaCat.routes.filter((r) => r.role === role).map((r) => <option key={r.id} value={r.id}>{r.label} · {routePrice(r)}</option>)}
+                </select>
+                <small className="field-help">{help} {routeOf(currentMedia(role))?.evidence}</small>
+              </label>
+            ))}
+            <label>
+              Camada de texto e animação
+              <select value={media.layer || ""} disabled={!admin || !catalog.modelChoice} onChange={(e) => setMedia({ layer: e.target.value || undefined }, `Camada de texto: ${short(e.target.value || mediaCat.defaults.layer)}. Vale para as próximas gerações.`)}>
+                <option value="">Padrão · {short(mediaCat.defaults.layer)}</option>
+                {(catalog.models || []).filter((m) => m.available !== false).map((m) => <option key={m.id} value={m.id}>{m.label}{price(m)}</option>)}
+              </select>
+              <small className="field-help">{mediaCat.roles.find(([r]) => r === "layer")?.[2]} EXP-343: Claude Opus 5.5 escreveu a melhor camada no torneio e no voto cego (Opus &gt; Gemini Neon &gt; Claude Sonnet).</small>
+            </label>
+          </div>
+          <p className="field-help">Narração (Gemini TTS, voz Charon, escolhida no EXP-328) e trilha (sintetizada em código) entram com o estúdio de Reels.</p>
         </div>
       )}
       {catalog?.roleDefaults && !catalog.modelChoice && <p className="field-help">O serviço usa Claude direto na Anthropic; a escolha por função exige o OpenRouter.</p>}

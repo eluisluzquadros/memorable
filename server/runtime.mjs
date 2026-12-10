@@ -23,6 +23,7 @@ import { createTasks, bufferedRequest, capturedResponse } from './tasks.mjs';
 import { createLabStore, labView, generationSetups, billCheck } from './lab.mjs';
 import { createFx } from './fx.mjs';
 import { createDeliveryStore, createStorage, deliveriesView } from './deliveries.mjs';
+import { mediaCatalog, resolvedMedia } from '../src/media-catalog.mjs';
 import { createPlatform, toCredits } from './platform.mjs';
 import { writerFor } from '../src/model-roles.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -308,6 +309,8 @@ async function handle(req, res) {
       const user=await accounts.lookup(req);
       if(!user)return send(res,401,{error:'Entre na sua conta para configurar conexões e gerar mídia.'});
       if(req.method==='GET'&&url.pathname==='/api/integrations')return send(res,200,await integrations.status(user.id));
+      // O que a plataforma escolheu para imagem e vídeo ("Quem faz o quê"): o painel Mídia começa por aí.
+      if(req.method==='GET'&&url.pathname==='/api/media/defaults')return send(res,200,resolvedMedia(await platform.modelPolicy()));
       const match=url.pathname.match(/^\/api\/integrations\/(higgsfield-api|higgsfield|blotato|anthropic|openai|gemini|meta)(?:\/(test|tools|call|authorize))?$/);
       if(match){const [,provider,action]=match;
         if(req.method==='GET'&&action==='tools')return send(res,200,await integrations.tools(user.id,provider));
@@ -435,7 +438,7 @@ async function handle(req, res) {
       return send(res, 200, { days, ledger: recent, owners, generations: generationSetups(generations), bill: billCheck(await providerUsage(), runs, await observability.recorded()), prices: null, allTime: all.total });
     }
     if (req.method === 'GET' && url.pathname === '/api/platform/models') return send(res, 200, { policy: await platform.modelPolicy() });
-    if (req.method === 'GET' && url.pathname === '/api/models') return send(res,200,{ modelChoice:modelChoice(), defaultModel:providerReady()?serverModelName():null, roleDefaults:roleDefaults(), models:await catalogWithPrices() });
+    if (req.method === 'GET' && url.pathname === '/api/models') return send(res,200,{ modelChoice:modelChoice(), defaultModel:providerReady()?serverModelName():null, roleDefaults:roleDefaults(), models:await catalogWithPrices(), media:mediaCatalog() });
     if (req.method === 'GET' && url.pathname === '/api/observability') {
       const user = await accounts.lookup(req);
       return send(res,200,await observability.summary({ owner:user?.id || null, days:Math.min(365, Math.max(1, Number(url.searchParams.get('days')) || 30)) }));

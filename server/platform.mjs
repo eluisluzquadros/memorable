@@ -1,11 +1,13 @@
 // The team that runs the platform (Memorável itself), as opposed to the customers' accounts.
 // One JSON value in service_state (SQLite on a laptop, Postgres in the cloud, no migration needed):
 //   admins       e-mails of platform administrators (an e-mail can be named before its account exists)
-//   modelPolicy  who writes, reviews and judges for every account (customers do not pick models)
+//   modelPolicy  who writes, reviews and judges for every account (customers do not pick models), and who makes
+//                images, generated video and the text layer (media: image, video, layer)
 //   plan         what a plan gives: credits per month, and how many credits one dollar of provider cost is
 //   allowances   monthly credits of an account when it differs from the plan (by e-mail)
 //   usageSince   when an account's usage starts counting (by user id): a reset starts it from zero
 // MEMORAVEL_PLATFORM_ADMINS (comma-separated e-mails) adds administrators without touching the database.
+import { sanitizeMedia } from "../src/media-catalog.mjs";
 const KEY = "platform";
 const ROLES = ["writer", "reviewer", "judge"];
 const normalize = (email) => String(email || "").trim().toLowerCase();
@@ -48,6 +50,9 @@ export function sanitizePolicy(input = {}, isKnown = () => true) {
     byFormat[format] = model;
   }
   if (Object.keys(byFormat).length) policy.writerByFormat = byFormat;
+  // Imagem, vídeo gerado e camada de texto (src/media-catalog.mjs): só rotas do catálogo e LLM conhecido.
+  const media = sanitizeMedia(input?.media, isKnown);
+  if (media) policy.media = media;
   return policy;
 }
 

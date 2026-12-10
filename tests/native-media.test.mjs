@@ -69,5 +69,18 @@ test('Higgsfield API submits with Key auth and idempotency, polls and downloads 
   assert.equal(done.status, 'completed'); assert.equal(done.assets[0].mimeType, 'image/png');
   assert.equal(calls[0].auth, 'Key keyid:secretvalue'); assert.equal(calls[1].auth, 'Key keyid:secretvalue'); assert.equal(calls[2].auth, undefined);
   await assert.rejects(nativeGenerate({ provider: 'higgsfield-api', kind: 'image', prompt: 'Capa' }, 'semdoispontos', { fetchImpl }), /ID:SECRET/);
-  await assert.rejects(nativeGenerate({ provider: 'higgsfield-api', kind: 'video', prompt: 'Cena', seconds: 8 }, 'keyid:secretvalue', { fetchImpl }), /5 ou 10/);
+  await assert.rejects(nativeGenerate({ provider: 'higgsfield-api', kind: 'video', model: 'kling-2.5-turbo-pro', prompt: 'Cena', seconds: 8 }, 'keyid:secretvalue', { fetchImpl }), /5 ou 10/);
+});
+
+test('HappyWan e Seedance (vencedores do benchmark): resolução no modelo, 9:16, sem áudio gerado, duração no limite do modelo', async () => {
+  let sent;
+  const fetchImpl = async (url, options = {}) => { sent = { url, body: JSON.parse(options.body) }; return reply({ status: 'queued', request_id: 'd7e6c0f3-6699-4f6c-bb45-2ad7fd9158ff' }); };
+  const job = await nativeGenerate({ provider: 'higgsfield-api', kind: 'video', prompt: 'Corredor de pastas', aspectRatio: '9:16', seconds: 8 }, 'keyid:secretvalue', { fetchImpl });
+  assert.equal(job.model, 'happy-wan-720p'); // padrão da Higgsfield = Excelência do laboratório
+  assert.match(sent.url, /\/alibaba\/happy-wan\/reference-to-video$/);
+  assert.deepEqual(sent.body, { prompt: 'Corredor de pastas', duration: 8, aspect_ratio: '9:16', resolution: '720p', generate_audio: false });
+  await nativeGenerate({ provider: 'higgsfield-api', kind: 'video', model: 'seedance-2.5-480p', prompt: 'Cena', aspectRatio: '9:16', seconds: 4 }, 'keyid:secretvalue', { fetchImpl });
+  assert.match(sent.url, /\/bytedance\/seedance-2\.5\/reference-to-video$/); assert.equal(sent.body.resolution, '480p');
+  await assert.rejects(nativeGenerate({ provider: 'higgsfield-api', kind: 'video', model: 'happy-wan-480p', prompt: 'Cena', seconds: 60 }, 'keyid:secretvalue', { fetchImpl }), /2 a 45 segundos/);
+  await assert.rejects(nativeGenerate({ provider: 'higgsfield-api', kind: 'video', model: 'seedance-2.5-720p', prompt: 'Cena', seconds: 2 }, 'keyid:secretvalue', { fetchImpl }), /4 a 30 segundos/);
 });
