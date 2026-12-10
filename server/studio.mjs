@@ -10,6 +10,7 @@ import { parseScript, planStudio, timeline, TTS, STUDIO_STEPS } from "../src/stu
 import { mediaRoute, resolvedMedia } from "../src/media-catalog.mjs";
 import { nativeGenerate, nativePoll, higgsfieldUploadImage } from "./native-media.mjs";
 import { VIDEO_FORMATS } from "../src/production.mjs";
+import { routingPolicy } from "./ai.mjs";
 
 export const STUDIO_BUCKET = "estudio";
 const SCHEMA = `PRAGMA journal_mode=WAL;
@@ -68,7 +69,23 @@ export function geminiTts({ key = process.env.GEMINI_API_KEY, fetchImpl = fetch 
 
 const keyOf = (provider) => provider === "gemini" ? process.env.GEMINI_API_KEY
   : provider === "higgsfield-api" ? ((s) => (s && s.includes(":") ? s : process.env.HF_API_KEY_ID && s ? `${process.env.HF_API_KEY_ID}:${s}` : null))(process.env.HF_API_KEY_SECRET)
-  : provider === "openai" ? process.env.OPENAI_API_KEY : null;
+  : provider === "openai" ? process.env.OPENAI_API_KEY
+  : provider === "openrouter" ? process.env.MEMORABLE_AI_KEY : null;
+
+// Imagem pelo OpenRouter (a rota do benchmark), com a política de privacidade da plataforma.
+export async function openrouterImage({ model, prompt, aspectRatio = "9:16", size = "2K" }, key, { fetchImpl = fetch, provider } = {}) {
+  const r = await fetchImpl(process.env.MEMORABLE_AI_URL || "https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(180000), body: JSON.stringify({ model, modalities: ["image", "text"], image_config: { aspect_ratio: aspectRatio, image_size: size }, messages: [{ role: "user", content: [{ type: "text", text: prompt }] }], usage: { include: true }, ...(provider ? { provider } : {}) }) });
+  if (!r.ok) {
+    const detail = await r.text().catch(() => "");
+    if (r.status === 404 && /data policy|Zero data retention/i.test(detail)) throw new Error(`O modelo ${model} não tem provedor que cumpra a política de privacidade (sem treino e sem retenção).`);
+    throw new Error(`OpenRouter: imagem recusada (HTTP ${r.status}).`);
+  }
+  const body = await r.json();
+  const url = body.choices?.[0]?.message?.images?.[0]?.image_url?.url || "";
+  const m = url.match(/^data:(image\/(?:png|jpeg|webp));base64,(.+)$/);
+  if (!m) throw new Error("O OpenRouter não devolveu a imagem.");
+  return { status: "completed", assets: [{ mimeType: m[1], data: m[2] }], cost: Number.isFinite(body.usage?.cost) ? body.usage.cost : null };
+}
 
 const SHOT_RULES = "Vertical 9:16 frame, photoreal, natural light, no text, no letters, no numbers, no logos, no signage, no watermarks; no identifiable real person (hands or silhouettes only when a person is needed).";
 const styleOf = (brand = {}) => [brand.aesthetic && `Look: ${brand.aesthetic}`, brand.colors && `Palette: ${brand.colors}`].filter(Boolean).join(". ");
@@ -93,7 +110,8 @@ export function createStudio({ store, storage, platform, observability, model, t
   const paid = (owner, workspace, label, provider, run) => { const call = observability.instrument(Object.assign((s, d, observe) => run(observe), { modelName: label }), { owner, route: "/api/estudio", provider, runTag: "estudio", workspace }); return () => call(label, null); };
   const path = (job, name) => `${job.user_id}/${job.id}/${name}`;
   const own = async (user, id) => { const job = await store.get(id); if (!job || job.user_id !== user.id) throw Object.assign(new Error("Trabalho do estúdio não encontrado."), { status: 404 }); return job; };
-  const setStep = (job, step, status, extra = {}) => { job.state.steps[step] = { ...job.state.steps[step], status, ...extra, at: new Date().toISOString() }; };
+  // Um novo estado da etapa substitui o anterior: um erro velho não fica pendurado numa etapa que já deu certo.
+  const setStep = (job, step, status, extra = {}) => { const { error, ...prev } = job.state.steps[step] || {}; job.state.steps[step] = { ...prev, status, ...extra, at: new Date().toISOString() }; };
   const spend = (job, step, usd) => { job.state.spent = { ...(job.state.spent || {}), [step]: Math.round(((job.state.spent?.[step] || 0) + (usd || 0)) * 1e4) / 1e4 }; };
 
   async function view(job) {
@@ -162,14 +180,17 @@ export function createStudio({ store, storage, platform, observability, model, t
       for (const shot of job.state.shots.filter((s) => !only || s.id === only)) {
         const prompt = [styleOf(job.state.brand), shot.visual, SHOT_RULES].filter(Boolean).join(". ");
         try {
-          const r = await paid(user.id, job.workspace, `Estúdio de Reels · imagem · ${route.model}`, route.provider, async (observe) => { const out = await nativeGenerate({ provider: route.provider, kind: "image", prompt, model: route.model, aspectRatio: "9:16" }, key, { fetchImpl }); observe({ cost: route.usd ?? 0 }); return out; })();
+          const r = await paid(user.id, job.workspace, `Estúdio de Reels · imagem · ${route.model}`, route.provider, async (observe) => {
+            const out = route.provider === "openrouter" ? await openrouterImage({ model: route.model, prompt }, key, { fetchImpl, provider: routingPolicy() || undefined }) : await nativeGenerate({ provider: route.provider, kind: "image", prompt, model: route.model, aspectRatio: "9:16" }, key, { fetchImpl });
+            observe({ cost: out.cost ?? route.usd ?? 0 }); return out;
+          })();
           if (r.status !== "completed" || !r.assets?.[0]) throw new Error("O provedor não devolveu a imagem.");
           const ext = r.assets[0].mimeType === "image/jpeg" ? "jpg" : r.assets[0].mimeType === "image/webp" ? "webp" : "png";
           const file = path(job, `${shot.id}-${Date.now()}.${ext}`);
           await storage.upload(file, Buffer.from(r.assets[0].data, "base64"), r.assets[0].mimeType);
           shot.image = { path: file, mime: r.assets[0].mimeType, prompt, approved: false };
           shot.clip = null; // a imagem mudou: o plano filmado precisa ser refeito
-          spend(job, "imagens", route.usd ?? 0);
+          spend(job, "imagens", r.cost ?? route.usd ?? 0);
         } catch (e) { shot.image = { ...(shot.image || {}), error: e.message }; }
         await store.save(job);
       }

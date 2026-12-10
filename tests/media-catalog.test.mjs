@@ -12,7 +12,7 @@ test("perfis do laboratório viram rotas de mídia: camada define vídeo e redat
 });
 
 test("política de mídia: só rotas do catálogo na função certa e LLM conhecido na camada", () => {
-  assert.deepEqual(sanitizeMedia({ image: "gemini:gemini-3.1-flash-image", video: "higgsfield-api:happy-wan-480p", layer: "anthropic/claude-opus-5.5" }), { image: "gemini:gemini-3.1-flash-image", video: "higgsfield-api:happy-wan-480p", layer: "anthropic/claude-opus-5.5" });
+  assert.deepEqual(sanitizeMedia({ image: "openrouter:google/gemini-nano-banana-2.1", video: "higgsfield-api:happy-wan-480p", layer: "anthropic/claude-opus-5.5" }), { image: "openrouter:google/gemini-nano-banana-2.1", video: "higgsfield-api:happy-wan-480p", layer: "anthropic/claude-opus-5.5" });
   assert.throws(() => sanitizeMedia({ video: "gemini:gemini-3.1-flash-image" }), /fora do catálogo/);
   assert.throws(() => sanitizeMedia({ image: "x:y" }), /fora do catálogo/);
   assert.throws(() => sanitizeMedia({ layer: "inventado/modelo" }, (m) => m === "anthropic/claude-opus-5.5"), /fora do catálogo/);
@@ -23,7 +23,7 @@ test("política de mídia: só rotas do catálogo na função certa e LLM conhec
 
 test("o que vale agora: a escolha da plataforma ou, sem escolha, a Excelência do laboratório", () => {
   const def = resolvedMedia({});
-  assert.equal(def.video.model, "happy-wan-720p"); assert.equal(def.image.provider, "gemini"); assert.equal(def.layer, "anthropic/claude-opus-5.5");
+  assert.equal(def.video.model, "happy-wan-720p"); assert.equal(def.image.provider, "openrouter"); assert.equal(def.layer, "anthropic/claude-opus-5.5");
   assert.deepEqual(def.chosen, { image: false, video: false, layer: false });
   const chosen = resolvedMedia({ media: { video: "higgsfield-api:happy-wan-480p" } });
   assert.equal(chosen.video.model, "happy-wan-480p"); assert.equal(chosen.chosen.video, true);

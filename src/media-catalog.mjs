@@ -12,7 +12,8 @@ export const MEDIA_ROLES = [
 
 export const MEDIA_ROUTES = [
   // imagem
-  { id: "gemini:gemini-3.1-flash-image", role: "image", provider: "gemini", model: "gemini-3.1-flash-image", label: "Nano Banana (Gemini 3.1 Flash Image)", usd: 0.055, per: "imagem", evidence: "EXP-333 e EXP-337: as 12 imagens de referência de todos os vídeos do benchmark, aprovadas de primeira." },
+  { id: "openrouter:google/gemini-nano-banana-2.1", role: "image", provider: "openrouter", model: "google/gemini-nano-banana-2.1", label: "Nano Banana 2.1 (OpenRouter)", usd: 0.055, per: "imagem", evidence: "EXP-333 e EXP-337: exatamente esta rota gerou as 12 imagens de referência de todos os vídeos do benchmark, aprovadas de primeira." },
+  { id: "gemini:gemini-3.1-flash-image", role: "image", provider: "gemini", model: "gemini-3.1-flash-image", label: "Gemini 3.1 Flash Image (API do Google)", usd: 0.055, per: "imagem", evidence: "Mesma família do Nano Banana, direto no Google; exige a chave do Google com faturamento ativo." },
   { id: "openai:gpt-image-2", role: "image", provider: "openai", model: "gpt-image-2", label: "GPT Image 2", usd: null, per: "imagem", evidence: "Ainda não medido no laboratório (EXP-341)." },
   { id: "higgsfield-api:soul-standard", role: "image", provider: "higgsfield-api", model: "soul-standard", label: "Higgsfield Soul", usd: null, per: "imagem", evidence: "Ainda não medido no laboratório (EXP-341)." },
   // vídeo
@@ -28,7 +29,7 @@ export const MEDIA_ROUTES = [
 
 export const mediaRoute = (id) => MEDIA_ROUTES.find((r) => r.id === id) || null;
 // Defaults while the platform has not chosen: the Excelência of the lab (EXP-342) for video, the benchmark image model.
-export const MEDIA_DEFAULTS = { image: "gemini:gemini-3.1-flash-image", video: "higgsfield-api:happy-wan-720p", layer: "anthropic/claude-opus-5.5" };
+export const MEDIA_DEFAULTS = { image: "openrouter:google/gemini-nano-banana-2.1", video: "higgsfield-api:happy-wan-720p", layer: "anthropic/claude-opus-5.5" };
 
 // A lab profile pick (a candidate label of "Vídeo curto (Reels)") → the policy it means. A camada candidate
 // ("<llm> · camada sobre HappyWan 720p") sets both the video route and the layer writer.

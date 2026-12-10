@@ -45,9 +45,9 @@ test("estúdio: narração, imagens com aprovação, vídeo só depois de aprova
   const platform = { modelPolicy: async () => ({ media: { video: "codigo:imagens-animadas" } }) };
   const tts = async (text) => ({ pcm: Buffer.alloc(24000 * 2 * 2), rate: 24000, seconds: 2, usage: { cost: 0.001 } }); // 2 s de silêncio
   const png = Buffer.from("89504e470d0a1a0a", "hex").toString("base64");
-  const fetchImpl = async () => new Response(JSON.stringify({ outputs: [{ type: "image", data: png, mime_type: "image/png" }] }), { headers: { "Content-Type": "application/json" } });
+  const fetchImpl = async (url, options) => { const body = JSON.parse(options.body); assert.deepEqual(body.modalities, ["image", "text"]); assert.equal(body.image_config.aspect_ratio, "9:16"); return new Response(JSON.stringify({ choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${png}` } }] } }], usage: { cost: 0.05 } }), { headers: { "Content-Type": "application/json" } }); };
   const model = () => async (system, data, observe) => { observe?.({ cost: 0.3 }); return { html: '<!doctype html><script src="events.js"></script><script src="footage.js"></script><script>window.__comp={};window.__seek=async(t)=>{await footage(t)}</script>' }; };
-  process.env.GEMINI_API_KEY ||= "chave-de-teste";
+  process.env.MEMORABLE_AI_KEY ||= "chave-de-teste";
   const studio = createStudio({ store, storage, platform, observability, model, tts, fetchImpl });
   const user = { id: "u1" };
   await assert.rejects(() => studio.create(user, { workspace: "w", piece: { id: "p", format: "Artigo", body: SCRIPT } }), /peças de vídeo/);
