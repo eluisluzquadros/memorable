@@ -7,13 +7,14 @@ const HIGGSFIELD_MODELS = {
   image: { 'soul-standard': '/higgsfield-ai/soul/standard' },
   video: { 'kling-2.5-turbo-pro': '/kling-video/v2.5-turbo/pro/text-to-video', 'hailuo-2.3': '/minimax/hailuo-2.3/standard/text-to-video' },
 };
-// Benchmark winners (EXP-337/342), same API and key: resolution in the model id; 9:16; no generated audio (the
+// Benchmark winners (EXP-337/342), same API and key, text-to-video (the reference-to-video route needs at least one
+// reference; text-only verified on 2026-12-09): resolution in the model id; 9:16; no generated audio (the
 // narration and the score are made apart). HappyWan takes 2–45 s, Seedance 4–30 s per generation.
 const HIGGSFIELD_CLIPS = {
-  'happy-wan-720p': { path: '/alibaba/happy-wan/reference-to-video', resolution: '720p', min: 2, max: 45 },
-  'happy-wan-480p': { path: '/alibaba/happy-wan/reference-to-video', resolution: '480p', min: 2, max: 45 },
-  'seedance-2.5-480p': { path: '/bytedance/seedance-2.5/reference-to-video', resolution: '480p', min: 4, max: 30 },
-  'seedance-2.5-720p': { path: '/bytedance/seedance-2.5/reference-to-video', resolution: '720p', min: 4, max: 30 },
+  'happy-wan-720p': { path: '/alibaba/happy-wan/text-to-video', resolution: '720p', min: 2, max: 45 },
+  'happy-wan-480p': { path: '/alibaba/happy-wan/text-to-video', resolution: '480p', min: 2, max: 45 },
+  'seedance-2.5-480p': { path: '/bytedance/seedance-2.5/text-to-video', resolution: '480p', min: 4, max: 30 },
+  'seedance-2.5-720p': { path: '/bytedance/seedance-2.5/text-to-video', resolution: '720p', min: 4, max: 30 },
 };
 export const nativeCapabilities = {
   openai: { image: 'gpt-image-2', video: 'sora-2', videoSunset: '2026-09-24', note: 'A API Sora será encerrada em 24/09/2026. Prefira Higgsfield ou Gemini para novos fluxos de vídeo.' },
