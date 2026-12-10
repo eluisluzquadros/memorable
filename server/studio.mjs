@@ -4,9 +4,13 @@
 //   imagens   uma imagem por plano (rota de imagem do "Quem faz o quê"), cada uma aprovada ou refeita
 //   video     um plano filmado por imagem (rota de vídeo); assíncrono: enviar e depois atualizar
 //   camada    o LLM da camada escreve a página de texto, legendas e marca sobre os planos
-//   render    vai para a fila; o render roda local (scripts/studio-render.mjs) e devolve o MP4 checado
+//   render    vai para a fila; o render roda local (scripts/studio-render.mjs), revisa a camada (medidor de texto +
+//             revisão de visão, com até 2 correções pelo LLM da camada) e devolve o MP4 checado
+// Revisão (modelo de visão barato, REVIEW_MODEL): a direção do roteiro vira "cena" (o que a câmera filma, sem texto) e
+// "grafismo" (o que vai para a camada); cada imagem e cada clipe é conferido para não trazer texto escrito, que depois
+// brigaria com a camada (EXP-343: o gerador desenhou "estratégia" e "liderança" na filmagem e a camada repetiu).
 import { openDb } from "./sql.mjs";
-import { parseScript, planStudio, timeline, TTS, STUDIO_STEPS } from "../src/studio-plan.mjs";
+import { parseScript, planStudio, timeline, TTS, STUDIO_STEPS, REVIEW_MODEL } from "../src/studio-plan.mjs";
 import { mediaRoute, resolvedMedia } from "../src/media-catalog.mjs";
 import { nativeGenerate, nativePoll, higgsfieldUploadImage } from "./native-media.mjs";
 import { VIDEO_FORMATS } from "../src/production.mjs";
@@ -88,7 +92,42 @@ export async function openrouterImage({ model, prompt, aspectRatio = "9:16", siz
 }
 
 const SHOT_RULES = "Vertical 9:16 frame, photoreal, natural light, no text, no letters, no numbers, no logos, no signage, no watermarks; no identifiable real person (hands or silhouettes only when a person is needed).";
-const styleOf = (brand = {}) => [brand.aesthetic && `Look: ${brand.aesthetic}`, brand.colors && `Palette: ${brand.colors}`].filter(Boolean).join(". ");
+// Só a paleta vai para a imagem: a estética da marca costuma falar de tipografia, e isso convida o gerador a escrever.
+const paletteOf = (brand = {}) => String(brand.colors || "").split(",").map((c) => c.trim()).filter((c) => c && !/object Object/.test(c)).join(", ");
+const styleOf = (brand = {}) => (paletteOf(brand) ? `Colour palette: ${paletteOf(brand)}` : "");
+// Sem a cena do diretor de fotografia: só as frases da direção que não falam de texto, grafismo, som ou transição,
+// sem trechos entre aspas, nomes em CAIXA_ALTA e códigos de cor; nada sobrando, um fundo neutro filmável.
+const GRAPHIC_WORDS = /(frase|palavra|texto|legenda|cart[ãa]o|card|tipogr|fonte|poppins|logo|t[íi]tulo|n[úu]mero|risc|entrada|sa[íi]da|[áa]udio|trilha|voz|corte)/i;
+export const sceneFallback = (visual = "") => String(visual).split(/(?<=[.!?])\s+/).filter((f) => !GRAPHIC_WORDS.test(f))
+  .map((f) => f.replace(/['"“”‘’][^'"“”‘’]{0,200}['"“”‘’]/g, "").replace(/\b[A-Z][A-Z0-9_]{3,}\b:?/g, "").replace(/#[0-9a-f]{3,6}\b/gi, "")).join(" ").replace(/\s+([,.])/g, "$1").replace(/\s+/g, " ").trim()
+  || "Soft, evenly lit neutral backdrop with subtle paper texture and shallow depth of field";
+
+const SCENE_SYSTEM = `Você é o diretor de fotografia de um Reels vertical (9:16). Para cada plano, separe a direção do roteiro em duas partes:
+- "cena": em inglês, só o que a câmera filma — lugar, objetos, materiais, luz, enquadramento, movimento de câmera lento. Nada escrito: sem texto, palavra, letra, número, cartão, legenda, tipografia, logotipo, placa, tela com interface ou risco sobre palavra; tudo isso é feito depois em código, na camada gráfica. Se o plano for só tipográfico (um cartão de texto), descreva um fundo filmável discreto que sustente esse cartão (superfície, textura, luz, profundidade). Sem pessoa real identificável (mãos ou silhuetas quando precisar de alguém). Até 60 palavras.
+- "grafismo": em português, o que a direção pede de texto e elementos gráficos (vai para a camada).
+Retorne somente {"planos":[{"plano":1,"cena":"...","grafismo":"..."}]}.`;
+const TEXT_CHECK_SYSTEM = `Você confere a filmagem de um Reels antes da camada de texto. Todo texto do vídeo é feito depois em código, então a imagem ou o clipe não pode ter nada escrito. Liste todo texto legível ou com forma de escrita que aparece em algum momento: palavras, letras, números, placas, logotipos, legendas, telas com texto, riscos sobre palavras. Ignore textura que não tem forma de letra.
+Retorne somente {"texto": ["..."], "onde": "uma frase curta"} — "texto" vazio se não houver nada escrito.`;
+
+// Regras de leitura da KB video-production (quick-reference): as mesmas que scripts/textcheck.mjs mede no render.
+const LAYER_RULES = `- Texto na tela só do roteiro, com acentos; nada inventado. Nenhum texto aparece duas vezes ao mesmo tempo: se um cartão ou palavra-chave mostra a fala, a legenda daquela fala não aparece; se "textoJaNaFilmagem" lista algo num plano, não repita esse texto na camada daquele plano. Dois textos nunca se cruzam.
+- Área segura: todo texto dentro de x 72–888 e y 288–1248 (os 192 px da direita e o rodapé ficam para os botões do Reels).
+- Tamanho: todo texto ≥ 48 px, a assinatura da marca inclusive; mensagem-chave ≥ 64 px.
+- Legenda: faixa y 1150–1250, ≥ 52 px, uma linha (as legendas já vêm com até 26 caracteres), sobre pílula ou véu.
+- Contraste: ≥ 7:1 contra o pior pixel do fundo (mínimo 4,5:1). Sobre a filmagem, ponha cartão, pílula ou véu escuro atrás de todo texto; sombra sozinha não basta.
+- Cada texto fica ≥ 1,6 s na tela. Nada aparece de repente: entradas com deslocamento, escala 0,96→1 e opacidade, curva expo-out.`;
+
+// Revisão do Reels pronto (render local): o medidor de texto aponta falhas na camada e um modelo de visão olha a folha
+// de quadros do vídeo final e da filmagem sozinha, separando o que é da camada do que já veio na filmagem.
+export const REVIEW_SYSTEM = `Você revisa um Reels pronto antes da entrega. Recebe duas folhas de quadros (a cada 0,5 s, com o tempo no canto): a primeira é o vídeo final (filmagem + camada de texto), a segunda é só a filmagem. Recebe também o roteiro de cada plano (fala, direção e grafismo pedido) e o que o medidor automático já achou.
+Texto que a direção ou o grafismo pede (ex.: uma palavra de destaque, um termo riscado) é intencional, não é erro. Num quadro de entrada ou saída de um elemento (até ~0,5 s), desfoque de movimento e opacidade parcial são esperados; só aponte borrão ou fantasma que fica além da transição.
+Aponte só problemas que um espectador veria: texto repetido ao mesmo tempo, textos que se cruzam ou se cobrem, texto cortado ou fora da tela, texto ilegível sobre o fundo, texto escrito dentro da filmagem, palavra com erro ou sem acento, elemento gráfico estranho (fundo de cartão ou tarja vazio, risco solto, fantasma de texto que permanece).
+Para cada problema diga a origem: "camada" (texto feito em código — some na segunda folha) ou "filmagem" (aparece também na segunda folha). Seja específico: instante, texto e o que fazer.
+Retorne somente {"problemas":[{"origem":"camada"|"filmagem","instante":"2,5–3,5 s","texto":"...","problema":"...","correcao":"..."}],"aprovado":true|false} — "aprovado" é true quando não há problema de camada nem de filmagem.`;
+export const LAYER_FIX_SYSTEM = `Corrija a camada gráfica de um Reels: uma página HTML gravada quadro a quadro sobre a filmagem (contrato: events.js, footage.js, window.__comp e window.__seek(t) puro em t — mantenha tudo isso igual). Você recebe a página atual e a lista de problemas medidos ou vistos no vídeo renderizado.
+Corrija só esses problemas, sem mudar o que está certo: mesmas falas, mesma marca, mesma ideia de animação. Regras que a página corrigida precisa cumprir:
+${LAYER_RULES}
+Retorne somente {"html": "<!doctype html>...", "mudancas": ["..."]} com a página completa corrigida.`;
 
 // Página da camada: o mesmo contrato do EXP-343 (events.js + footage.js, __seek puro em t).
 const LAYER_SYSTEM = (duration, brand) => `Você é motion designer. O vídeo já está filmado e cortado no tempo da narração (${duration.toFixed(2)} s, 1080×1920, 24 fps). Você cria só a camada gráfica por cima: texto na tela, legendas, cartões de palavra-chave e a assinatura da marca. Entregue UMA página HTML que será gravada quadro a quadro; a narração já está pronta.
@@ -98,10 +137,7 @@ Contrato técnico (obrigatório):
 - Única fonte externa permitida: Google Fonts (<link> de fonts.googleapis.com); nenhum outro arquivo, imagem ou biblioteca.
 Regras de marca e de leitura:
 - A marca é "${brand.name || "a marca"}" escrita em tipografia${brand.fonts ? ` (${brand.fonts})` : ""}; não desenhe logotipo, símbolo ou ícone que a marca não tem.${brand.colors ? ` Cores da marca: ${brand.colors}.` : ""}
-- Texto na tela só do roteiro, com acentos; nada inventado. Nenhum texto aparece duas vezes ao mesmo tempo: se um cartão mostra a frase falada, a legenda daquela fala não aparece.
-- Legenda na faixa inferior (perto de y 1430–1500, fora dos 380 px de baixo e da faixa direita dos botões do Reels), até 32 caracteres por linha.
-- Conteúdo dentro de x 120–960 e y 250–1380; texto importante ≥ 64 px; contraste alto sobre a imagem (véus, degradês ou cartões discretos).
-- Nada aparece de repente: entradas com deslocamento, escala 0,96→1 e opacidade, curva expo-out.
+${LAYER_RULES}
 Retorne somente {"html": "<!doctype html>..."} com a página completa.`;
 
 export function createStudio({ store, storage, platform, observability, model, tts = geminiTts(), fetchImpl = fetch, creditsPerUsd = 1000 }) {
@@ -112,6 +148,32 @@ export function createStudio({ store, storage, platform, observability, model, t
   const own = async (user, id) => { const job = await store.get(id); if (!job || job.user_id !== user.id) throw Object.assign(new Error("Trabalho do estúdio não encontrado."), { status: 404 }); return job; };
   // Um novo estado da etapa substitui o anterior: um erro velho não fica pendurado numa etapa que já deu certo.
   const setStep = (job, step, status, extra = {}) => { const { error, ...prev } = job.state.steps[step] || {}; job.state.steps[step] = { ...prev, status, ...extra, at: new Date().toISOString() }; };
+  const reviewer = (user, job) => model(REVIEW_MODEL, user.id, job.workspace);
+  // Cena e grafismo de todos os planos numa chamada; sem resposta útil, a direção limpa (sceneFallback).
+  async function scenes(user, job) {
+    if (job.state.shots.every((s) => s.scene)) return;
+    let usage = {}, planos = [];
+    try {
+      const out = await reviewer(user, job)(SCENE_SYSTEM, { marca: { paleta: paletteOf(job.state.brand) }, planos: job.state.shots.map((s) => ({ plano: s.n, segundos: s.seconds, fala: s.speech, direcao: s.visual })) }, (u) => { usage = { ...usage, ...u }; });
+      planos = Array.isArray(out?.planos) ? out.planos : [];
+    } catch { /* a direção limpa serve de cena */ }
+    spend(job, "revisao", usage.cost ?? 0);
+    for (const shot of job.state.shots) {
+      const p = planos.find((x) => Number(x.plano) === shot.n);
+      shot.scene = String(p?.cena || "").trim().slice(0, 800) || sceneFallback(shot.visual);
+      shot.graphics = String(p?.grafismo || "").trim().slice(0, 800) || null;
+    }
+  }
+  // Texto escrito numa imagem ou clipe: { texto: [...], onde } ou { erro } (a checagem não decide sozinha).
+  async function writtenText(user, job, media) {
+    let usage = {};
+    try {
+      const out = await reviewer(user, job)(TEXT_CHECK_SYSTEM, { pedido: "Liste o texto escrito.", ...media }, (u) => { usage = { ...usage, ...u }; });
+      spend(job, "revisao", usage.cost ?? 0);
+      const texto = (Array.isArray(out?.texto) ? out.texto : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 12);
+      return { texto, onde: texto.length ? String(out?.onde || "").slice(0, 300) : "" };
+    } catch (e) { spend(job, "revisao", usage.cost ?? 0); return { texto: [], erro: `Checagem de texto não concluída: ${e.message}`.slice(0, 300) }; }
+  }
   const spend = (job, step, usd) => { job.state.spent = { ...(job.state.spent || {}), [step]: Math.round(((job.state.spent?.[step] || 0) + (usd || 0)) * 1e4) / 1e4 }; };
 
   async function view(job) {
@@ -126,9 +188,9 @@ export function createStudio({ store, storage, platform, observability, model, t
       estimate: { ...s.cost, credits: Math.round(s.cost.total * creditsPerUsd) }, spent: { usd: Math.round(spent * 1e4) / 1e4, credits: Math.round(spent * creditsPerUsd) },
       duration: s.timeline?.duration || s.seconds,
       narration: s.narration ? { url: link(s.narration.path), seconds: s.narration.seconds } : null,
-      shots: s.shots.map((x) => ({ id: x.id, n: x.n, seconds: x.seconds, start: x.start, end: x.end, speech: x.speech, visual: x.visual, image: x.image && { url: link(x.image.path), approved: Boolean(x.image.approved) }, clip: x.clip && { status: x.clip.status, url: link(x.clip.path), error: x.clip.error } })),
+      shots: s.shots.map((x) => ({ id: x.id, n: x.n, seconds: x.seconds, start: x.start, end: x.end, speech: x.speech, visual: x.visual, scene: x.scene || null, image: x.image && { url: link(x.image.path), approved: Boolean(x.image.approved), text: x.image.check?.texto || [], checkError: x.image.check?.erro || null }, clip: x.clip && { status: x.clip.status, url: link(x.clip.path), error: x.clip.error, text: x.clip.check?.texto || [], checkError: x.clip.check?.erro || null } })),
       layer: s.layer ? { url: link(s.layer.path), model: s.layer.model } : null,
-      render: s.render ? { url: link(s.render.path), status: s.render.status, qa: s.render.qa, at: s.render.at } : null,
+      render: s.render ? { url: link(s.render.path), status: s.render.status, qa: s.render.qa, review: s.render.review || null, at: s.render.at } : null,
     };
   }
 
@@ -177,8 +239,9 @@ export function createStudio({ store, storage, platform, observability, model, t
       const key = keyOf(route.provider);
       if (!key) throw new Error(`A rota de imagem (${route.label}) precisa da chave do provedor configurada no serviço.`);
       setStep(job, "imagens", "em-andamento"); await store.save(job);
+      await scenes(user, job); await store.save(job);
       for (const shot of job.state.shots.filter((s) => !only || s.id === only)) {
-        const prompt = [styleOf(job.state.brand), shot.visual, SHOT_RULES].filter(Boolean).join(". ");
+        const prompt = [shot.scene, styleOf(job.state.brand), SHOT_RULES].filter(Boolean).join(". ");
         try {
           const r = await paid(user.id, job.workspace, `Estúdio de Reels · imagem · ${route.model}`, route.provider, async (observe) => {
             const out = route.provider === "openrouter" ? await openrouterImage({ model: route.model, prompt }, key, { fetchImpl, provider: routingPolicy() || undefined }) : await nativeGenerate({ provider: route.provider, kind: "image", prompt, model: route.model, aspectRatio: "9:16" }, key, { fetchImpl });
@@ -191,6 +254,7 @@ export function createStudio({ store, storage, platform, observability, model, t
           shot.image = { path: file, mime: r.assets[0].mimeType, prompt, approved: false };
           shot.clip = null; // a imagem mudou: o plano filmado precisa ser refeito
           spend(job, "imagens", r.cost ?? route.usd ?? 0);
+          shot.image.check = await writtenText(user, job, { __images: [{ mimeType: r.assets[0].mimeType, data: r.assets[0].data }] });
         } catch (e) { shot.image = { ...(shot.image || {}), error: e.message }; }
         await store.save(job);
       }
@@ -210,7 +274,8 @@ export function createStudio({ store, storage, platform, observability, model, t
     },
 
     // Envia um plano filmado por imagem aprovada; a rota "imagens animadas" não gera vídeo.
-    async video(user, id) {
+    // { shot }: refaz só esse plano (ex.: o clipe veio com texto escrito).
+    async video(user, id, { shot: only } = {}) {
       const job = await own(user, id);
       if (!job.state.shots.every((s) => s.image?.approved)) throw new Error("Aprove a imagem de todos os planos antes do vídeo.");
       if (!job.state.timeline) throw new Error("Gere a narração antes do vídeo: ela define a duração de cada plano.");
@@ -219,11 +284,13 @@ export function createStudio({ store, storage, platform, observability, model, t
       const key = keyOf(route.provider);
       if (!key) throw new Error(`A rota de vídeo (${route.label}) precisa da chave do provedor configurada no serviço.`);
       const images = createImageStore(storage);
-      for (const shot of job.state.shots.filter((s) => !s.clip || s.clip.status === "falhou")) {
+      if (only && !job.state.shots.some((s) => s.id === only)) throw new Error("Plano não encontrado.");
+      await scenes(user, job);
+      for (const shot of job.state.shots.filter((s) => (only ? s.id === only : !s.clip || s.clip.status === "falhou"))) {
         const seconds = Math.min(45, Math.max(2, Math.ceil(shot.end - shot.start)));
         try {
           const ref = route.provider === "higgsfield-api" ? [await higgsfieldUploadImage(await images.bytes(shot.image.path), shot.image.mime, key, { fetchImpl })] : [];
-          const r = await paid(user.id, job.workspace, `Estúdio de Reels · vídeo · ${route.model}`, route.provider, async (observe) => { const out = await nativeGenerate({ provider: route.provider, kind: "video", model: route.model, prompt: `${shot.visual}. Slow, steady camera; keep the subject, colours and framing of the reference image. ${SHOT_RULES}`, aspectRatio: "9:16", seconds, imageUrls: ref, idempotencyKey: `${job.id}-${shot.id}-${shot.image.path}` }, key, { fetchImpl }); observe({ cost: (route.usd ?? 0) * seconds }); return out; })();
+          const r = await paid(user.id, job.workspace, `Estúdio de Reels · vídeo · ${route.model}`, route.provider, async (observe) => { const out = await nativeGenerate({ provider: route.provider, kind: "video", model: route.model, prompt: `${shot.scene || sceneFallback(shot.visual)}. Slow, steady camera; keep the subject, colours and framing of the reference image. ${SHOT_RULES}`, aspectRatio: "9:16", seconds, imageUrls: ref, idempotencyKey: `${job.id}-${shot.id}-${shot.image.path}${only ? `-${Date.now()}` : ""}` }, key, { fetchImpl }); observe({ cost: (route.usd ?? 0) * seconds }); return out; })();
           shot.clip = { status: "enviado", remoteId: r.remoteId, provider: route.provider, model: route.model, kind: "video", seconds };
           spend(job, "video", (route.usd ?? 0) * seconds);
         } catch (e) { shot.clip = { status: "falhou", error: e.message }; }
@@ -241,9 +308,10 @@ export function createStudio({ store, storage, platform, observability, model, t
         try {
           const r = await nativePoll({ provider: shot.clip.provider, kind: "video", model: shot.clip.model, remoteId: shot.clip.remoteId }, key, { fetchImpl });
           if (r.status === "completed") {
-            const file = path(job, `${shot.id}.mp4`);
+            const file = path(job, `${shot.id}-${Date.now()}.mp4`);
             await storage.upload(file, Buffer.from(r.assets[0].data, "base64"), "video/mp4");
             shot.clip = { ...shot.clip, status: "pronto", path: file };
+            shot.clip.check = await writtenText(user, job, { __videos: [{ mimeType: "video/mp4", data: r.assets[0].data }] });
           } else if (r.status === "failed") shot.clip = { ...shot.clip, status: "falhou", error: r.error };
         } catch (e) { shot.clip = { ...shot.clip, error: e.message }; }
       }
@@ -258,7 +326,7 @@ export function createStudio({ store, storage, platform, observability, model, t
       if (job.state.routes.filmed ? !job.state.shots.every((s) => s.clip?.status === "pronto") : !job.state.shots.every((s) => s.image?.approved)) throw new Error("Os planos precisam estar prontos antes da camada.");
       setStep(job, "camada", "em-andamento"); await store.save(job);
       const t = job.state.timeline;
-      const data = { marca: job.state.brand, roteiro: job.state.shots.map((s) => ({ plano: s.n, inicio: s.start, fim: s.end, fala: s.speech, direcao: s.visual })), duracaoSegundos: t.duration, narracaoPalavraAPalavra: t.words.map((w) => `${w.s.toFixed(2)}–${w.e.toFixed(2)} ${w.raw}`).join("\n"), legendas: t.captions };
+      const data = { marca: job.state.brand, roteiro: job.state.shots.map((s) => ({ plano: s.n, inicio: s.start, fim: s.end, fala: s.speech, direcao: s.visual, grafismo: s.graphics || undefined, filmagem: s.scene || undefined, textoJaNaFilmagem: s.clip?.check?.texto?.length ? s.clip.check.texto : undefined })), duracaoSegundos: t.duration, narracaoPalavraAPalavra: t.words.map((w) => `${w.s.toFixed(2)}–${w.e.toFixed(2)} ${w.raw}`).join("\n"), legendas: t.captions };
       let out, usage = {};
       try { out = await model(job.state.routes.layer, user.id, job.workspace)(LAYER_SYSTEM(t.duration, job.state.brand || {}), data, (u) => { usage = { ...usage, ...u }; }); }
       catch (e) { setStep(job, "camada", "erro", { error: e.message }); await store.save(job); throw e; }

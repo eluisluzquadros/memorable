@@ -7,6 +7,10 @@ import { randomUUID } from "node:crypto";
 import { catalogModel, estimateCost } from "../src/llm-catalog.mjs";
 
 const ROLES = [
+  // Estúdio primeiro: os textos de revisão falam em "juiz"/"revisor" e não podem cair nos papéis do texto.
+  [/diretor de fotografia de um Reels/, "Estúdio · cena"],
+  [/Você confere a filmagem de um Reels|Você revisa um Reels pronto/, "Estúdio · revisão"],
+  [/Corrija a camada gráfica de um Reels/, "Estúdio · camada"],
   [/Content Planner|Trend Hunter/i, "Planejador"],
   [/estrategista de marca/i, "DNA da marca"],
   [/bibliotecário de referências/i, "Leitura de referência"],

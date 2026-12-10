@@ -412,12 +412,12 @@ async function handle(req, res) {
         return send(res, 200, { job: await studio.create(user, input) });
       }
       if (url.pathname === '/api/estudio/etapa') {
-        const PAID = new Set(['narracao', 'imagens', 'video', 'camada']);
+        const PAID = new Set(['narracao', 'imagens', 'video', 'camada', 'render']); // o render inclui a revisão da camada
         if (PAID.has(input.etapa) && !input.confirmOverBudget) {
           const usage = await planUsage(user);
           if (usage.allowance && usage.used >= usage.allowance) return send(res, 402, { error: `Você já usou ${usage.used.toLocaleString('pt-BR')} dos ${usage.allowance.toLocaleString('pt-BR')} créditos do plano neste mês.`, code: 'budget' });
         }
-        const run = { narracao: () => studio.narrate(user, input.id), imagens: () => studio.images(user, input.id, { shot: input.shot }), aprovar: () => studio.approve(user, input.id, { shot: input.shot, approved: input.approved !== false }), video: () => studio.video(user, input.id), atualizar: () => studio.refreshVideo(user, input.id), camada: () => studio.layer(user, input.id), render: () => studio.queueRender(user, input.id) }[input.etapa];
+        const run = { narracao: () => studio.narrate(user, input.id), imagens: () => studio.images(user, input.id, { shot: input.shot }), aprovar: () => studio.approve(user, input.id, { shot: input.shot, approved: input.approved !== false }), video: () => studio.video(user, input.id, { shot: input.shot }), atualizar: () => studio.refreshVideo(user, input.id), camada: () => studio.layer(user, input.id), render: () => studio.queueRender(user, input.id) }[input.etapa];
         if (!run) return send(res, 400, { error: 'Etapa desconhecida.' });
         return send(res, 200, { job: await run() });
       }

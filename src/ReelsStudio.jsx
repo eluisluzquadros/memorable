@@ -20,8 +20,27 @@ async function call(url, body) {
 function brandOf(state) {
   const dna = state.brandDNA?.[state.workspace] || {};
   const name = (state.workspaces || []).find((w) => w.id === state.workspace)?.name;
-  const list = (v) => (Array.isArray(v) ? v.join(", ") : v || "");
+  // cores e fontes do DNA vêm como { value, origin, ... }; texto solto também vale
+  const list = (v) => (Array.isArray(v) ? v.map((x) => (x && typeof x === "object" ? x.value || x.name || "" : x)).filter(Boolean).join(", ") : v || "");
   return { name, colors: [dna.primary, dna.secondary, list(dna.colors)].filter(Boolean).join(", "), fonts: [dna.headingFont || list(dna.fonts), dna.bodyFont].filter(Boolean).join(", "), aesthetic: list(dna.aesthetic) };
+}
+
+// O que a revisão da camada fez e o que sobrou (da camada ou da filmagem).
+function ReviewNote({ review }) {
+  const left = [...(review.camada || []), ...(review.filmagem || [])];
+  return (
+    <div className={`rs-review ${review.aprovado ? "is-ok" : ""}`}>
+      <p className="field-help">
+        <b>Revisão da camada:</b> {review.aprovado ? "sem texto repetido, sobreposto ou fora da área segura." : `${left.length + (review.medidor?.length || 0)} ponto(s) para olhar.`}
+        {review.correcoes > 0 && ` ${review.correcoes} correção(ões) automática(s) na camada.`}
+        {review.erro && ` A revisão não terminou (${review.erro}).`}
+      </p>
+      {left.length > 0 && (
+        <ul>{left.map((p, i) => <li key={i}><b>{p.origem === "filmagem" ? "Filmagem" : "Camada"}</b> · {p.instante} · {p.problema}{p.origem === "filmagem" && " Refaça o plano na etapa de vídeo."}</li>)}</ul>
+      )}
+      {review.medidor?.length > 0 && <ul>{review.medidor.map((m, i) => <li key={`m${i}`}><b>Medidor</b> · {m}</li>)}</ul>}
+    </div>
+  );
 }
 
 export function ReelsStudio({ piece }) {
@@ -87,6 +106,7 @@ export function ReelsStudio({ piece }) {
                                 <button type="button" className="text-button" disabled={!s.image?.url || Boolean(busy)} onClick={() => step("aprovar", { shot: s.id, approved: !s.image?.approved })} aria-pressed={Boolean(s.image?.approved)}><Check size={14} /> {s.image?.approved ? "Aprovada" : "Aprovar"}</button>
                                 <button type="button" className="text-button" disabled={Boolean(busy)} onClick={() => step("imagens", { shot: s.id })}><RefreshCw size={14} /> {busy === `imagens${s.id}` ? "Refazendo…" : "Refazer"}</button>
                               </span>
+                              {s.image?.text?.length > 0 && <small className="rs-warn" role="note">A imagem veio com texto escrito ({s.image.text.join(", ")}). O texto entra depois, na camada; refaça esta imagem.</small>}
                             </figcaption>
                           </figure>
                         ))}
@@ -99,7 +119,13 @@ export function ReelsStudio({ piece }) {
                 {id === "video" && job.routes.filmed && (
                   <>
                     {job.shots.some((s) => s.clip) && (
-                      <ul className="rs-clips">{job.shots.map((s) => <li key={s.id}>Plano {s.n}: {s.clip?.status || "—"}{s.clip?.url && <> · <a href={s.clip.url} target="_blank" rel="noopener noreferrer">ver</a></>}{s.clip?.error && <small> · {s.clip.error}</small>}</li>)}</ul>
+                      <ul className="rs-clips">{job.shots.map((s) => (
+                        <li key={s.id}>
+                          Plano {s.n}: {s.clip?.status || "—"}{s.clip?.url && <> · <a href={s.clip.url} target="_blank" rel="noopener noreferrer">ver</a></>}{s.clip?.error && <small> · {s.clip.error}</small>}
+                          {s.clip?.text?.length > 0 && <small className="rs-warn" role="note">O clipe veio com texto escrito ({s.clip.text.join(", ")}), que vai brigar com a camada.</small>}
+                          {s.clip && s.clip.status !== "enviado" && <button type="button" className="text-button" disabled={Boolean(busy)} onClick={() => step("video", { shot: s.id })}><RefreshCw size={14} /> {busy === `video${s.id}` ? "Enviando…" : "Refazer este plano"}</button>}
+                        </li>
+                      ))}</ul>
                     )}
                     <span className="rs-actions">
                       <button className="button secondary" disabled={Boolean(busy) || !ready("imagens") || !ready("narracao")} onClick={() => step("video")}>{busy === "video" ? "Enviando…" : "Gerar vídeo dos planos"}</button>
@@ -116,6 +142,7 @@ export function ReelsStudio({ piece }) {
                   <>
                     {job.render?.url && <video className="rs-final" src={`${job.render.url}#t=0.5`} controls preload="metadata" playsInline />}
                     {job.render?.qa && <p className="field-help">Checagem: {job.render.qa}</p>}
+                    {job.render?.review && <ReviewNote review={job.render.review} />}
                     {st("render") === "na-fila" && <p className="field-help"><Film size={14} /> Na fila: o render roda no computador da equipe e o vídeo aparece aqui quando ficar pronto.</p>}
                     <button className="button primary" disabled={Boolean(busy) || !ready("camada")} onClick={() => step("render")}><Play size={14} /> {job.render ? "Renderizar de novo" : "Enviar para render"}</button>
                   </>

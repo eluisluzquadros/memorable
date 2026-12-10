@@ -23,3 +23,9 @@
 .rs-clips { margin: 0; padding-left: 18px; font-size: 13px; }
 .rs-final { width: 100%; max-width: 320px; aspect-ratio: 9 / 16; background: #000; border-radius: 10px; }
 .rs-panel audio { width: 100%; max-width: 420px; }
+.rs-warn { display: block; color: #8a4b00; font-size: 12.5px; line-height: 1.35; margin-top: 4px; }
+.rs-clips li { margin-bottom: 6px; }
+.rs-clips .text-button { margin-left: 8px; }
+.rs-review { border-left: 3px solid #b26a00; padding: 4px 0 4px 12px; margin: 8px 0; }
+.rs-review.is-ok { border-left-color: var(--ok, #2e7d32); }
+.rs-review ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }

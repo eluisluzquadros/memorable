@@ -13,7 +13,8 @@ export function parseJsonObject(text) {
 
 // Images travel next to the JSON (data.__images: [{ mimeType, data: base64 }]) as image blocks.
 const claudeContent = (data) => {
-  const { __images: images, ...rest } = data || {};
+  const { __images: images, __videos: videos, ...rest } = data || {};
+  if (videos?.length) throw new Error('Este modelo não lê vídeo; a checagem de vídeo precisa de um modelo Gemini pelo OpenRouter.');
   if (!images?.length) return JSON.stringify(data);
   return [{ type:'text', text:JSON.stringify(rest) }, ...images.map((i) => ({ type:'image', source:{ type:'base64', media_type:i.mimeType, data:i.data } }))];
 };

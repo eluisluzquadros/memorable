@@ -8,10 +8,15 @@ export const STUDIO_STEPS = [
   ["imagens", "Imagens por plano", "Uma imagem de referência por cena, sem texto. Aprove ou refaça cada uma."],
   ["video", "Vídeo por plano", "Os planos filmados, a partir de cada imagem, pela rota escolhida em \"Quem faz o quê\"."],
   ["camada", "Camada de texto", "Texto na tela, legendas e marca escritos em código sobre os planos."],
-  ["render", "Render e checagem", "Monta o vídeo final e confere formato, cor, som e cortes."],
+  ["render", "Render e revisão", "Monta o vídeo final, revisa texto repetido, sobreposto ou fora da área segura, corrige a camada se precisar e confere formato, cor, som e cortes."],
 ];
 export const TTS = { model: "gemini-2.5-flash-preview-tts", voice: "Charon", usdPerSecond: 0.0003 }; // ~25 tokens de áudio/s a US$ 10/M
 export const LAYER_USD = 0.4; // escrita da camada pelo Claude Opus 5.5 (EXP-343: US$ 0,37)
+// Revisão: separa a cena filmável do grafismo, confere se imagem e clipe vieram com texto escrito e revisa o Reels
+// pronto. Modelo de visão barato do catálogo (lê imagem e vídeo pelo OpenRouter).
+export const REVIEW_MODEL = "google/gemini-3.8-flash";
+export const REVIEW_USD = { base: 0.03, perShot: 0.01 }; // cena + revisão final; por plano, imagem + clipe
+export const LAYER_FIX_USD = 0.2; // só quando a revisão acha problema na camada (até 2 rodadas)
 const MIN_SHOT = 2; // o HappyWan aceita de 2 a 45 s por geração
 
 // "CENA 1 · 5s\nFala: ...\nDireção: ..." (scriptBody de production.mjs) → cenas.
@@ -40,6 +45,7 @@ export function planStudio(scenes, media = {}) {
     imagens: Math.round(shots.length * (image?.usd ?? 0.055) * 1e4) / 1e4,
     video: filmed ? Math.round(shots.reduce((n, s) => n + Math.ceil(s.seconds), 0) * (video.usd ?? 0) * 1e4) / 1e4 : 0,
     camada: LAYER_USD,
+    revisao: Math.round((REVIEW_USD.base + shots.length * REVIEW_USD.perShot) * 1e4) / 1e4,
     render: 0,
   };
   cost.total = Math.round(Object.values(cost).reduce((a, b) => a + b, 0) * 1e4) / 1e4;
@@ -62,7 +68,7 @@ export function wordTimings(text, start, end) {
 }
 
 // Legendas de até `max` caracteres por linha, quebradas em fim de frase ou quando a linha enche.
-export function captionsFrom(words, max = 32) {
+export function captionsFrom(words, max = 26) { // KB: legenda 9:16 com 22–26 caracteres por linha
   const caps = [];
   let cur = [];
   const flush = () => { if (cur.length) caps.push({ text: cur.map((w) => w.raw).join(" "), start: cur[0].s, end: cur.at(-1).e }); cur = []; };

@@ -59,11 +59,16 @@ export function routingPolicy() {
   const ignore = process.env.MEMORAVEL_PROVIDER_IGNORE != null ? process.env.MEMORAVEL_PROVIDER_IGNORE.split(",").map((s) => s.trim()).filter(Boolean) : DEFAULT_IGNORE;
   return { data_collection: "deny", zdr: true, ...(ignore.length ? { ignore } : {}) };
 }
-// Images travel next to the JSON (data.__images: [{ mimeType, data: base64 }]) for models that read pictures.
+// Images travel next to the JSON (data.__images: [{ mimeType, data: base64 }]) for models that read pictures;
+// short clips likewise in data.__videos (OpenRouter video_url, read by Gemini).
 const userContent = (data) => {
-  const { __images: images, ...rest } = data || {};
-  if (!images?.length) return JSON.stringify(data);
-  return [{ type: "text", text: JSON.stringify(rest) }, ...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mimeType};base64,${i.data}` } }))];
+  const { __images: images, __videos: videos, ...rest } = data || {};
+  if (!images?.length && !videos?.length) return JSON.stringify(data);
+  return [
+    { type: "text", text: JSON.stringify(rest) },
+    ...(images || []).map((i) => ({ type: "image_url", image_url: { url: `data:${i.mimeType};base64,${i.data}` } })),
+    ...(videos || []).map((v) => ({ type: "video_url", video_url: { url: `data:${v.mimeType};base64,${v.data}` } })),
+  ];
 };
 function chatCompletionsModel(modelName) {
   const generate = async (system, data, observe) => {

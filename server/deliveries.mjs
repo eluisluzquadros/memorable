@@ -36,8 +36,17 @@ export function createStorage({ url = process.env.SUPABASE_URL, key = process.en
   const ready = Boolean(base && key?.trim());
   const headers = () => ({ Authorization: `Bearer ${key.trim()}`, apikey: key.trim() });
   const objectPath = (p) => p.split("/").map(encodeURIComponent).join("/");
+  // Até 3 tentativas para erro de rede ou 5xx (Cloudflare 520, gateway); 4xx volta na hora.
+  const again = async (send, tries = 3) => {
+    for (let n = 1; ; n++) {
+      try { const r = await send(); if (r.status < 500 || n >= tries) return r; }
+      catch (e) { if (n >= tries) throw e; }
+      await new Promise((ok) => setTimeout(ok, 1500 * n));
+    }
+  };
   return {
     ready,
+    // Conexão caída (fetch failed, ETIMEDOUT, 5xx de borda) tenta de novo: o que já foi pago não se perde num envio.
     async sign(path, expiresIn = 3600) {
       if (!ready) return null;
       const r = await fetcher(`${base}/storage/v1/object/sign/${bucket}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn }), signal: AbortSignal.timeout(10000) });
@@ -59,13 +68,14 @@ export function createStorage({ url = process.env.SUPABASE_URL, key = process.en
     // The bytes of a private object (the local render downloads what the studio produced).
     async download(path) {
       if (!ready) throw new Error("Storage do Supabase não configurado.");
-      const r = await fetcher(`${base}/storage/v1/object/${bucket}/${objectPath(path)}`, { headers: headers(), signal: AbortSignal.timeout(300000) });
+      const r = await again(() => fetcher(`${base}/storage/v1/object/${bucket}/${objectPath(path)}`, { headers: headers(), signal: AbortSignal.timeout(300000) }));
       if (!r.ok) throw new Error(`Falha ao baixar ${path}: HTTP ${r.status}`);
       return Buffer.from(await r.arrayBuffer());
     },
     async upload(path, body, contentType) {
       if (!ready) throw new Error("Storage do Supabase não configurado.");
-      const r = await fetcher(`${base}/storage/v1/object/${bucket}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": contentType, "x-upsert": "true", "cache-control": "3600" }, body });
+      // upsert: repetir o envio depois de uma conexão caída não duplica nada
+      const r = await again(() => fetcher(`${base}/storage/v1/object/${bucket}/${objectPath(path)}`, { method: "POST", headers: { ...headers(), "Content-Type": contentType, "x-upsert": "true", "cache-control": "3600" }, body }));
       if (!r.ok) throw new Error(`Falha ao enviar ${path}: HTTP ${r.status} ${await r.text()}`);
     },
   };

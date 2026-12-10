@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseScript, planStudio, wordTimings, captionsFrom, timeline } from "../src/studio-plan.mjs";
+import { parseScript, planStudio, wordTimings, captionsFrom, timeline, REVIEW_MODEL } from "../src/studio-plan.mjs";
 import { resolvedMedia } from "../src/media-catalog.mjs";
-import { createStudioStore, createStudio } from "../server/studio.mjs";
+import { createStudioStore, createStudio, sceneFallback } from "../server/studio.mjs";
 
 const SCRIPT = "CENA 1 · 4s\nFala: Crescer não é só ter mais processos.\nDireção: Corredor de pastas de processos, câmera avançando.\n\nCENA 2 · 6s\nFala: A Esfera.Legal cuida da operação, do capital e da tecnologia.\nDireção: Mesa limpa com uma caneta e papel, luz de janela.";
 
@@ -24,10 +24,10 @@ test("roteiro vira planos e estimativa pela rota de mídia; imagens animadas dis
   assert.throws(() => planStudio([], {}), /não tem cenas/);
 });
 
-test("tempos das palavras cobrem a fala, legendas de até 32 caracteres, plano nunca menor que o roteiro", () => {
+test("tempos das palavras cobrem a fala, legendas de até 26 caracteres, plano nunca menor que o roteiro", () => {
   const w = wordTimings("Crescer não é só ter mais processos.", 1, 3);
   assert.equal(w[0].s, 1); assert.ok(Math.abs(w.at(-1).e - 3) < 0.01);
-  assert.ok(captionsFrom(wordTimings("A Esfera.Legal cuida da operação, do capital e da tecnologia, sem mexer na sua sociedade.", 0, 5)).every((c) => c.text.length <= 32 || !c.text.includes(" ")));
+  assert.ok(captionsFrom(wordTimings("A Esfera.Legal cuida da operação, do capital e da tecnologia, sem mexer na sua sociedade.", 0, 5)).every((c) => c.text.length <= 26 || !c.text.includes(" ")));
   const shots = planStudio(parseScript(SCRIPT), {}).shots;
   const t = timeline(shots, [{ seconds: 2.5 }, { seconds: 7 }]);
   assert.equal(t.shots[0].end - t.shots[0].start, 4); // a fala cabe nos 4 s do roteiro
@@ -45,8 +45,15 @@ test("estúdio: narração, imagens com aprovação, vídeo só depois de aprova
   const platform = { modelPolicy: async () => ({ media: { video: "codigo:imagens-animadas" } }) };
   const tts = async (text) => ({ pcm: Buffer.alloc(24000 * 2 * 2), rate: 24000, seconds: 2, usage: { cost: 0.001 } }); // 2 s de silêncio
   const png = Buffer.from("89504e470d0a1a0a", "hex").toString("base64");
-  const fetchImpl = async (url, options) => { const body = JSON.parse(options.body); assert.deepEqual(body.modalities, ["image", "text"]); assert.equal(body.image_config.aspect_ratio, "9:16"); return new Response(JSON.stringify({ choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${png}` } }] } }], usage: { cost: 0.05 } }), { headers: { "Content-Type": "application/json" } }); };
-  const model = () => async (system, data, observe) => { observe?.({ cost: 0.3 }); return { html: '<!doctype html><script src="events.js"></script><script src="footage.js"></script><script>window.__comp={};window.__seek=async(t)=>{await footage(t)}</script>' }; };
+  const prompts = [];
+  const fetchImpl = async (url, options) => { const body = JSON.parse(options.body); prompts.push(body.messages.at(-1).content); assert.deepEqual(body.modalities, ["image", "text"]); assert.equal(body.image_config.aspect_ratio, "9:16"); return new Response(JSON.stringify({ choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${png}` } }] } }], usage: { cost: 0.05 } }), { headers: { "Content-Type": "application/json" } }); };
+  const models = [];
+  let flagged = false;
+  const model = (name) => async (system, data, observe) => {
+    models.push({ name, system });
+    if (/diretor de fotografia/.test(system)) { observe?.({ cost: 0.002 }); return { planos: [{ plano: 1, cena: "Rows of archive folders, slow push-in", grafismo: "'Mais processos' riscado" }] }; }
+    if (/confere a filmagem/.test(system)) { observe?.({ cost: 0.001 }); assert.ok(data.__images?.length); if (!flagged) { flagged = true; return { texto: ["estratégia"], onde: "centro" }; } return { texto: [] }; }
+    observe?.({ cost: 0.3 }); return { html: '<!doctype html><script src="events.js"></script><script src="footage.js"></script><script>window.__comp={};window.__seek=async(t)=>{await footage(t)}</script>' }; };
   process.env.MEMORABLE_AI_KEY ||= "chave-de-teste";
   const studio = createStudio({ store, storage, platform, observability, model, tts, fetchImpl });
   const user = { id: "u1" };
@@ -59,6 +66,13 @@ test("estúdio: narração, imagens com aprovação, vídeo só depois de aprova
   assert.ok(calls.some((c) => c.s.startsWith("Estúdio de Reels · narração")));
   job = await studio.images(user, job.id);
   assert.equal(job.steps.imagens.status, "aguardando-aprovacao");
+  // a cena do diretor de fotografia vai para a imagem no lugar da direção; sem cena, a direção limpa
+  assert.match(JSON.stringify(prompts[0]), /Rows of archive folders/);
+  assert.doesNotMatch(JSON.stringify(prompts[0]), /Corredor/);
+  assert.match(JSON.stringify(prompts[1]), /Mesa limpa/);
+  assert.deepEqual(job.shots[0].image.text, ["estratégia"]); // a checagem aponta texto escrito na imagem
+  assert.deepEqual(job.shots[1].image.text, []);
+  assert.ok(models.filter((m) => /diretor de fotografia|confere a filmagem/.test(m.system)).every((m) => m.name === REVIEW_MODEL));
   assert.ok(job.shots.every((s) => s.image?.url && !s.image.approved));
   await assert.rejects(() => studio.layer(user, job.id), /planos precisam estar prontos/);
   job = await studio.approve(user, job.id, { shot: "plano-1" });
@@ -72,4 +86,11 @@ test("estúdio: narração, imagens com aprovação, vídeo só depois de aprova
   assert.equal((await store.queued()).length, 1);
   assert.ok(job.spent.credits > 0);
   await assert.rejects(() => studio.narrate({ id: "outra" }, job.id), /não encontrado/);
+});
+
+test("sem a cena do diretor de fotografia, a direção perde o que é grafismo e nada escrito vai para o gerador", () => {
+  const direction = "Ação já no primeiro quadro: CARD_TIPOGRAFICO entra em corte seco, com a frase 'Mais processos' sendo riscada em #8b1c2b. Plano fechado, fundo #f4f1ee, Poppins 600.";
+  assert.doesNotMatch(sceneFallback(direction), /Mais processos|#8b1c2b|CARD_|Poppins/);
+  assert.ok(sceneFallback(direction).length > 10); // nada sobrou: fundo neutro filmável
+  assert.equal(sceneFallback("Corredor de pastas, câmera avançando. Luz de fim de tarde."), "Corredor de pastas, câmera avançando. Luz de fim de tarde.");
 });
