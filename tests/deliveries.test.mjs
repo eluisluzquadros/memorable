@@ -28,6 +28,8 @@ test("tabela do benchmark põe o vencedor do voto cego primeiro e o resto do mai
     { model: "barato", status: "done", cost_usd: 1.5, credits: null, scores: {} , mean: 4.2 },
     { model: "falhou", status: "error", cost_usd: 1 },
     { model: "juiz-x", role: "juiz", status: "done", cost_usd: 0.04 },
+    { model: "camada · escrita", role: "escrita", status: "done", cost_usd: 0.3 },
+    { model: "sem-nota", role: "video", status: "done", cost_usd: 2, mean: null },
   ];
   const t = benchmarkTable(run, items);
   assert.deepEqual(t.rows.map((r) => r.model), ["vencedor", "barato", "caro"]);

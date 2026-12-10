@@ -80,7 +80,8 @@ export function benchmarkTable(run, items) {
   const winner = (i) => /preferido|1º/.test(i.scores?.usuario?.voto_cego || "");
   // Candidates only: judge calls and plans are costs of the round, not options to compare.
   // Video rows need a judge score: a film nobody scored stays in the blind test and the files, not in the ranking.
-  const rows = items.filter((i) => i.status === "done" && !["juiz", "plano"].includes(i.role) && (i.role !== "video" || Number.isFinite(i.mean))).map((i) => ({
+  // Candidates only: judge, plan and writing calls are costs of the round, not options to compare.
+  const rows = items.filter((i) => i.status === "done" && !["juiz", "plano", "escrita"].includes(i.role) && (i.role !== "video" || Number.isFinite(i.mean))).map((i) => ({
     model: i.model,
     provider: i.provider,
     rank: i.scores?.exp342?.posicao ?? null,
